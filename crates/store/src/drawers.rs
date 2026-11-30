@@ -465,7 +465,7 @@ pub(crate) fn drawer(
 }
 
 /// A drawer made inside `parent`: its folder there, its counter, its line in `parent`'s own
-/// `config.yaml` (the file made when absent), one commit of `parent`'s history (its own, else
+/// `drawers.yaml` (the file made when absent), one commit of `parent`'s history (its own, else
 /// the root's); nothing written in the root's settings.
 fn drawer_inside(store: &mut Store, parent: &RepoRow, name: &str, about: &str, apart: bool) -> Result<Drawn, StoreError> {
     let within = parent.name.trim().to_string();
@@ -485,7 +485,7 @@ fn drawer_inside(store: &mut Store, parent: &RepoRow, name: &str, about: &str, a
     }
     let folder = free_folder(store, name, Some(&parent.folder));
     let prefix = free_prefix(store, name)?;
-    let config_rel = format!("{}/{CONFIG_FILE}", parent.folder);
+    let config_rel = format!("{}/{}", parent.folder, repos::DRAWERS_FILE);
     let config_path = store.root.join(&config_rel);
     let before = match fs::read_to_string(&config_path) {
         Ok(text) => text,

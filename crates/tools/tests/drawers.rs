@@ -426,15 +426,15 @@ fn drawers_c_4_4_a_drawer_inside_writes_its_folder_its_counter_and_its_line_ther
     let said = ask_one(copy.path(), "drawer", DEV);
     assert!(said.starts_with("Made the repository office/dev inside office, kept apart with it (confidential and open to Claude): its folder office/dev, its memories numbered D-0001 on, in one commit of home ("), "{said}");
     assert!(said.ends_with("); undo takes it back while nothing is filed in it. File in it with \"repository\": \"office/dev\"."), "{said}");
-    assert_eq!(read_file(copy.path(), "office/config.yaml"), DEV_ROW, "the file made: the one key and the row");
+    assert_eq!(read_file(copy.path(), "office/drawers.yaml"), DEV_ROW, "the file made: the one key and the row");
     assert_eq!(read_file(copy.path(), "office/dev/ids.json"), "{\n  \"D\": 0\n}\n");
     assert_eq!(read_file(copy.path(), "config.yaml"), root_before, "nothing in the root's settings");
-    assert_eq!(files_of_head(copy.path()), ["office/config.yaml", "office/dev/ids.json"]);
+    assert_eq!(files_of_head(copy.path()), ["office/dev/ids.json", "office/drawers.yaml"]);
     assert_eq!(subject_of_head(copy.path()), "drawer(office/dev): the repository office/dev made, numbered D");
     let second = ask_one(copy.path(), "drawer", LEASES);
     assert!(second.starts_with("Made the repository office/leases inside office"), "{second}");
     let both = format!("{DEV_ROW}  - {{ name: leases, folder: leases, prefix: L, about: \"The leases of the office: cars and machines.\" }}\n");
-    assert_eq!(read_file(copy.path(), "office/config.yaml"), both, "the second line after the first");
+    assert_eq!(read_file(copy.path(), "office/drawers.yaml"), both, "the second line after the first");
     assert_eq!(read_file(copy.path(), "config.yaml"), root_before);
     assert_eq!(run_git(copy.path(), &["status", "--porcelain"]), "");
 }
@@ -451,12 +451,12 @@ fn drawers_c_4_4_a_drawer_inside_is_one_commit_of_that_repository_s_history_and_
     assert_eq!(log(&office).len(), office_log + 1, "one commit in the office's history");
     assert!(log(&office)[0].contains(" lorisse@local "), "{:?}", log(&office));
     assert_eq!(log(copy.path()), root_log, "none in the root's");
-    assert_eq!(files_of_head(&office), ["config.yaml", "dev/ids.json"]);
+    assert_eq!(files_of_head(&office), ["dev/ids.json", "drawers.yaml"]);
     assert_eq!(subject_of_head(&office), "drawer(dev): the repository office/dev made, numbered D");
     let back = ask_one(copy.path(), "undo", "{}");
     assert!(back.starts_with("Taken back: \"drawer(dev): the repository office/dev made, numbered D\""), "{back}");
     assert_eq!(files_of(&office), office_before, "the line, the file and the folder are gone");
-    assert!(!office.join("dev").exists() && !office.join("config.yaml").exists());
+    assert!(!office.join("dev").exists() && !office.join("drawers.yaml").exists());
     assert_eq!(run_git(&office, &["status", "--porcelain"]), "");
     assert_eq!(log(copy.path()), root_log);
 }
@@ -487,6 +487,19 @@ fn drawers_c_4_4_a_filing_inside_is_numbered_from_the_drawer_s_own_counter() {
     assert_eq!(read_file(copy.path(), "office/ids.json"), office_ids);
     let office = ask_one(copy.path(), "remember", r#"{"title":"The printer","text":"Leased.","repository":"office"}"#);
     assert!(office.starts_with("Filed as O-0002 [office]"), "the office's own numbering goes on: {office}");
+}
+
+/// Store C-5.3, through the program: a repository holding only `drawers.yaml` is no memory folder.
+#[test]
+fn store_c_5_3_a_folder_holding_only_drawers_yaml_is_not_a_memory_folder() {
+    let copy = Temp::git_sample("inside_not_memory");
+    ask_one(copy.path(), "drawer", DEV);
+    let office = copy.path().join("office");
+    assert!(office.join("drawers.yaml").is_file() && !office.join("config.yaml").exists());
+    let setting = office.to_string_lossy().into_owned();
+    let said = ask(&[(SETTING, &setting)], Some(office.as_path()), &[("where", "{}")]).remove(0);
+    assert!(said.starts_with(&format!("The folder given in the plugin's setting, {}, ", shown(&office))), "{said}");
+    assert!(said.contains("give the folder that holds config.yaml"), "taken for one repository of a memory: {said}");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -645,9 +658,9 @@ fn behaviour_a_drawer_in_with_a_name_or_a_prefix_already_taken() {
     assert_eq!(files_of(copy.path()), before);
     let club = ask_one(copy.path(), "drawer", r#"{"name":"Club work","about":"The office's sports club.","in":"office"}"#);
     assert!(club.contains("numbered CL-0001 on"), "C is the club's, so two letters: {club}");
-    assert!(read_file(copy.path(), "office/config.yaml").contains("  - { name: Club work, folder: club-work, prefix: CL, about:"));
+    assert!(read_file(copy.path(), "office/drawers.yaml").contains("  - { name: Club work, folder: club-work, prefix: CL, about:"));
     let hand = Temp::git_sample("in_taken_hand");
-    fs::write(hand.path().join("office/config.yaml"), "repos:\n  - { name: dev, folder: dev, prefix: C }\n").unwrap();
+    fs::write(hand.path().join("office/drawers.yaml"), "repos:\n  - { name: dev, folder: dev, prefix: C }\n").unwrap();
     let said = ask_one(hand.path(), "plop", "{}");
-    assert_eq!(said, "The memory folder's settings cannot be read: office/config.yaml: repos: dev: the prefix C is taken in the memory.");
+    assert_eq!(said, "The memory folder's settings cannot be read: office/drawers.yaml: repos: dev: the prefix C is taken in the memory.");
 }

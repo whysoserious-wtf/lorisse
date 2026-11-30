@@ -59,7 +59,7 @@ pub use kept::{CONVERSATION, Conversation, Kept};
 pub use layer::Layer;
 pub use links::{Links, Ref};
 pub use piece::Piece;
-pub use repos::{RepoRow, RepoState, Role};
+pub use repos::{DRAWERS_FILE, RepoRow, RepoState, Role};
 pub use resolution::{DOES, Does, Resolution};
 pub use route::{
     Certainty, Context, EXTERNAL, Kind, NOISE_WORDS, Route, Routing, WriteMode, is_noise,

@@ -1,7 +1,8 @@
 //! A repository's own settings (VALIDATION.md, the store's clause C-5.3): the repositories it
-//! lists in a `config.yaml` at its root read as repositories of the memory, named after it,
+//! lists in a `drawers.yaml` at its root read as repositories of the memory, named after it,
 //! numbered apart and following it in everything; an unknown key, or a repository inside one
-//! that is itself inside another, is refused naming the file. On temporary copies of the sample.
+//! that is itself inside another, is refused naming the file; a `config.yaml` of its own is never
+//! read. On temporary copies of the sample.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -63,7 +64,7 @@ captured: 2031-03-03T10:00:00+01:00\nupdated: 2031-03-03\nstatus: sorted\nlinks:
 #[test]
 fn a_repository_s_own_settings_list_repositories_that_read_as_the_memory_s_and_follow_it() {
     let copy = sample_copy("read");
-    write(&copy.0, "office/config.yaml", DEV_ROW);
+    write(&copy.0, "office/drawers.yaml", DEV_ROW);
     write(&copy.0, "office/dev/ids.json", "{\n  \"D\": 3\n}\n");
     write(&copy.0, "office/dev/memories/D-0001.md", DEV_PIECE);
     let open = Store::open_read_for(&copy.0, Access::Free, "anthropic").unwrap();
@@ -98,28 +99,45 @@ fn a_repository_s_own_settings_list_repositories_that_read_as_the_memory_s_and_f
 #[test]
 fn an_unknown_key_in_a_repository_s_own_settings_is_refused_naming_it() {
     let copy = sample_copy("unknown");
-    write(&copy.0, "office/config.yaml", &format!("kinds: [fact]\n{DEV_ROW}"));
+    write(&copy.0, "office/drawers.yaml", &format!("kinds: [fact]\n{DEV_ROW}"));
     let err = Store::open_read(&copy.0, Access::Free).unwrap_err();
     let said = err.to_string();
     assert!(matches!(err, StoreError::Config(_)), "{said}");
-    assert!(said.contains("office/config.yaml") && said.contains("kinds"), "{said}");
+    assert!(said.contains("office/drawers.yaml") && said.contains("kinds"), "{said}");
     let row = "repos:\n  - { name: dev, folder: dev, prefix: D, confidential: true }\n";
-    write(&copy.0, "office/config.yaml", row);
+    write(&copy.0, "office/drawers.yaml", row);
     let said = Store::open_read(&copy.0, Access::Free).unwrap_err().to_string();
-    assert!(said.contains("office/config.yaml") && said.contains("confidential"), "a row follows its repository: {said}");
-    write(&copy.0, "office/config.yaml", "repos:\n  - { name: dev, folder: dev, prefix: C }\n");
+    assert!(said.contains("office/drawers.yaml") && said.contains("confidential"), "a row follows its repository: {said}");
+    write(&copy.0, "office/drawers.yaml", "repos:\n  - { name: dev, folder: dev, prefix: C }\n");
     let said = Store::open_read(&copy.0, Access::Free).unwrap_err().to_string();
-    assert!(said.contains("office/config.yaml") && said.contains("the prefix C is taken"), "{said}");
+    assert!(said.contains("office/drawers.yaml") && said.contains("the prefix C is taken"), "{said}");
+}
+
+/// C-5.3: a `config.yaml` a repository already holds of its own, whatever its keys, is never
+/// read: the memory opens as before, and only `drawers.yaml` lists repositories inside it.
+#[test]
+fn a_repository_s_own_config_yaml_with_other_keys_is_left_alone_and_the_memory_opens() {
+    let copy = sample_copy("own_config");
+    let theirs = "kinds: [fact]\nowner: Someone\nrepos:\n  - { name: x, folder: x, prefix: M, colour: red }\n";
+    write(&copy.0, "office/config.yaml", theirs);
+    let open = Store::open_read_for(&copy.0, Access::Free, "anthropic").unwrap();
+    let names: Vec<String> = open.repos().into_iter().map(|r| r.name).collect();
+    assert_eq!(names, ["home", "club", "office", "confidential"], "nothing read from it");
+    assert_eq!(open.read(&Ref::new("O-0001")).unwrap().id(), Some(id("O-0001")));
+    write(&copy.0, "office/drawers.yaml", DEV_ROW);
+    let both = Store::open_read_for(&copy.0, Access::Free, "anthropic").unwrap();
+    assert!(both.repos().iter().any(|r| r.name == "office/dev"), "drawers.yaml read beside it");
+    assert_eq!(fs::read_to_string(copy.0.join("office/config.yaml")).unwrap(), theirs, "left as it was");
 }
 
 /// C-5.3: a repository inside one that is itself inside another is refused: one level only.
 #[test]
 fn a_second_level_inside_is_refused_naming_the_file() {
     let copy = sample_copy("second");
-    write(&copy.0, "office/config.yaml", DEV_ROW);
-    write(&copy.0, "office/dev/config.yaml", "repos:\n  - { name: tools, folder: tools, prefix: X }\n");
+    write(&copy.0, "office/drawers.yaml", DEV_ROW);
+    write(&copy.0, "office/dev/drawers.yaml", "repos:\n  - { name: tools, folder: tools, prefix: X }\n");
     let err = Store::open_read(&copy.0, Access::Free).unwrap_err();
     let said = err.to_string();
     assert!(matches!(err, StoreError::Config(_)), "{said}");
-    assert!(said.contains("office/dev/config.yaml") && said.contains("one level only"), "{said}");
+    assert!(said.contains("office/dev/drawers.yaml") && said.contains("one level only"), "{said}");
 }

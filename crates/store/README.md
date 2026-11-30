@@ -11,7 +11,7 @@ The crate every read of a memory folder goes through, and later every write. It 
 - **memory folder**: a folder of plain text files under git, one file a piece.
 - **piece**: a memory, a task, a person, a tag, a raw capture in the inbox. A header of fields, then a text.
 - **number**: a piece's name for life, `M-0001` for a memory, `T-0001` for a task. Never reused.
-- **repository**: a memory folder can name several in its config; they read as one memory. A repository may name its own in a `config.yaml` at its root (`repos:` only), each read as `<it>/<name>`, one level deep.
+- **repository**: a memory folder can name several in its config; they read as one memory. A repository may name its own in a `drawers.yaml` at its root (`repos:` only), each read as `<it>/<name>`, one level deep; a `config.yaml` it holds is never read.
 - **confidential**: a part of the folder the person marked so. It is read only by an opening that holds that right.
 
 ## The folder layout
@@ -35,7 +35,7 @@ crates/store/
 - Writes a settings file of the folder's root other than `config.yaml` as one commit signed as Lorisse's, the file put back when the commit fails, written without a commit when the folder is not under git (`Store::write_setting`): the door the plugin's `rule` uses for the person's rules file.
 - A memory filed in a repository that keeps its own history and counts with the folder's counter makes one more commit, the counter's, in the folder's own history; an undo never takes that one back, since a number is given once.
 - Runs git for the plugin's `sync`, toward the person's own remotes (`remote::git_in`): one call at a time, stopped past 20 s, never asking at a terminal; and reads `sync: auto` in `config.yaml`, the person's choice of an automatic sync.
-- Reads each repository's own `config.yaml` (`repos::load_inner`, called by `StoreConfig::load`): its rows are added after it, named `<it>/<name>`, their folder inside it, numbered with their own prefix from `ids.json` in their folder, everything else copied from it (confidential, providers, machines, identity); a key other than `repos:`, a prefix taken in the memory, or a third level refuses the opening naming the file. `Store::drawer_in` writes such a row as text in that file, made when absent, one commit of its history.
+- Reads each repository's own `drawers.yaml` (`repos::DRAWERS_FILE`, `repos::load_inner`, called by `StoreConfig::load`), never a `config.yaml` it holds: its rows are added after it, named `<it>/<name>`, their folder inside it, numbered with their own prefix from `ids.json` in their folder, everything else copied from it (confidential, providers, machines, identity); a key other than `repos:`, a prefix taken in the memory, or a third level refuses the opening naming the file. `Store::drawer_in` writes such a row as text in that file, made when absent, one commit of its history.
 - Checks a folder and reports each problem found.
 
 ## The proposal file

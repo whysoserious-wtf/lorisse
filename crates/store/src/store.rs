@@ -237,7 +237,7 @@ impl Store {
     }
 
     /// Make `<inside>/<name>` inside the repository `inside` names (the root when `None`): its
-    /// folder and counter there, its row in that one's own `config.yaml` (made when absent), one
+    /// folder and counter there, its row in that one's own `drawers.yaml` (made when absent), one
     /// commit of that one's history; kept apart with it when it is.
     ///
     /// # Errors

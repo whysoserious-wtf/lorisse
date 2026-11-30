@@ -68,7 +68,7 @@ pub struct RepoRow {
     /// One sentence on what the repository is for, in the person's words; absent by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
-    /// The folder of the repository whose own `config.yaml` lists this row; `None` for a row of
+    /// The folder of the repository whose own `drawers.yaml` lists this row; `None` for a row of
     /// the root's. Never read from or written to a file: set when the store reads that file.
     #[serde(skip)]
     pub parent: Option<String>,
@@ -379,7 +379,11 @@ fn check_folder(row: &RepoRow, config: &StoreConfig) -> Result<(), String> {
     }
 }
 
-/// One row of a repository's own `config.yaml`: a repository inside it.
+/// A repository's own settings file at its root, listing the repositories inside it; a
+/// `config.yaml` there is never read.
+pub const DRAWERS_FILE: &str = "drawers.yaml";
+
+/// One row of a repository's own `drawers.yaml`: a repository inside it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InnerRow {
@@ -394,7 +398,7 @@ pub(crate) struct InnerRow {
     pub(crate) about: Option<String>,
 }
 
-/// A repository's own `config.yaml`: one key, `repos:`.
+/// A repository's own `drawers.yaml`: one key, `repos:`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct InnerSettings {
@@ -402,9 +406,9 @@ pub(crate) struct InnerSettings {
     pub(crate) repos: Vec<InnerRow>,
 }
 
-/// A repository's own `config.yaml` read from its folder; `None` when it is absent or empty.
+/// A repository's own `drawers.yaml` read from its folder; `None` when it is absent or empty.
 pub(crate) fn read_inner(dir: &Path) -> Result<Option<InnerSettings>, String> {
-    let path = dir.join(crate::config::CONFIG_FILE);
+    let path = dir.join(DRAWERS_FILE);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -416,7 +420,7 @@ pub(crate) fn read_inner(dir: &Path) -> Result<Option<InnerSettings>, String> {
     serde_yaml_ng::from_str(&text).map(Some).map_err(|e| e.to_string())
 }
 
-/// The rows of each present repository's own `config.yaml`, each added after its repository:
+/// The rows of each present repository's own `drawers.yaml`, each added after its repository:
 /// named `<repository>/<name>`, its folder inside, its own prefix, the rest its repository's.
 ///
 /// # Errors
@@ -432,7 +436,7 @@ pub(crate) fn load_inner(root: &Path, config: &mut StoreConfig) -> Result<(), cr
         if !listed || !dir.is_dir() {
             continue;
         }
-        let file = format!("{}/{}", row.folder, crate::config::CONFIG_FILE);
+        let file = format!("{}/{DRAWERS_FILE}", row.folder);
         let said = |e: String| crate::StoreError::Config(format!("{file}: {e}"));
         let Some(settings) = read_inner(&dir).map_err(said)? else {
             continue;
@@ -441,13 +445,12 @@ pub(crate) fn load_inner(root: &Path, config: &mut StoreConfig) -> Result<(), cr
         for child in &inner {
             let deeper = root.join(&child.folder);
             let below = read_inner(&deeper).map_err(|e| {
-                crate::StoreError::Config(format!("{}/{}: {e}", child.folder, crate::config::CONFIG_FILE))
+                crate::StoreError::Config(format!("{}/{DRAWERS_FILE}: {e}", child.folder))
             })?;
             if below.is_some_and(|s| !s.repos.is_empty()) {
                 return Err(crate::StoreError::Config(format!(
-                    "{}/{}: {} is inside {}, and a repository inside it is refused: one level only",
+                    "{}/{DRAWERS_FILE}: {} is inside {}, and a repository inside it is refused: one level only",
                     child.folder,
-                    crate::config::CONFIG_FILE,
                     child.name,
                     row.name
                 )));

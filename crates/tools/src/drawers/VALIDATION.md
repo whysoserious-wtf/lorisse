@@ -26,7 +26,7 @@ The moves of the root's `VALIDATION.md`, under its own "Before you start": the g
   It proves C-4.4 and C-4.5: what belongs to a memory kept apart, such as a work memory, stays in it, and a `dev` there is never mixed with one elsewhere.
   1. Type "plop", then "At the office, the development work needs a drawer of its own: the build server was ordered on Monday".
      - See: Lorisse says it made office/dev inside office, kept apart with it, and filed the build server as D-0001 [office/dev].
-  2. Open `target/walk-sample/office/config.yaml` as text.
+  2. Open `target/walk-sample/office/drawers.yaml` as text.
      - See: one line under `repos:`, `- { name: dev, folder: dev, prefix: D, about: "..." }`, with the sentence Lorisse wrote.
 
 ## For the gate: one row a promise

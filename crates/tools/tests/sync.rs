@@ -434,7 +434,7 @@ fn a_drawer_made_inside_a_repository_with_its_own_history_travels_with_it_its_ro
     let came = two.there("sync", "{}");
     assert!(came.ends_with("- work: 1 piece arrived (1 in work), nothing left."), "{came}");
     let row = "repos:\n  - { name: dev, folder: dev, prefix: D, about: \"The development work.\" }\n";
-    assert_eq!(two.read(&two.there, "work/config.yaml"), row, "its row arrived with it");
+    assert_eq!(two.read(&two.there, "work/drawers.yaml"), row, "its row arrived with it");
     assert_eq!(two.read(&two.there, "config.yaml"), root_config, "nothing in the root's settings");
     assert!(two.there.join("work/dev/ids.json").is_file());
     let read = two.there("read", r#"{"piece":"D-0001"}"#);
