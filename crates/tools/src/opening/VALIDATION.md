@@ -34,7 +34,7 @@ The moves of the root's `VALIDATION.md`, under its own "Before you start": the g
   2. In a new conversation, type "plop".
      - See: a few lines on what is new (drawers inside a memory kept apart, the memory kept the same on several machines, what is new said once), in your language, and Lorisse asking whether to keep the memory in step by itself.
   3. Open `.lorisse-news` in your home folder as text.
-     - See: the one line of the plugin's version, `0.11.0`.
+     - See: one line, the plugin's own version, the one "Lorisse, where are you?" answers with: the file is back as it was before step 1.
 
 ## For the gate: one row a promise
 
