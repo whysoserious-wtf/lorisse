@@ -14,13 +14,13 @@ What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
 
 ```text
 crates/tools/
-├── Cargo.toml        the program `lorisse`, version 0.10.0; the store and the guard, nothing else
+├── Cargo.toml        the program `lorisse`, version 0.11.0; the store and the guard, nothing else
 ├── src/
 │   ├── main.rs       the protocol, the list of the tools with their declarations, the guard mode
 │   ├── json.rs       a small JSON value, parser and writer, the standard library only
 │   ├── shared/       the answer's shape, the limits, the memory folder opened at a call; write.rs, the writing call
 │   ├── reading/      where, search, read, links; folder.rs, the memory folder found
-│   ├── opening/      plop and the instructions at the connection
+│   ├── opening/      plop, what is new since this machine last heard, and the instructions at the connection
 │   ├── writing/      remember, note, link, undo
 │   ├── files/        attach
 │   ├── keeping/      change, retire, journal

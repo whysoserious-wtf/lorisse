@@ -228,6 +228,7 @@ pub fn start(args: Option<&Json>) -> Answer {
         ),
     ];
     lines.push(under_git(&place, &asked));
+    crate::opening::keep_version();
     match remember_folder(&home, &place) {
         Ok(file) => lines.push(format!(
             "This machine remembers it, in {}: Lorisse finds it in every conversation, with no setting to fill.",

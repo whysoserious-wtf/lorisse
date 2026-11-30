@@ -49,14 +49,27 @@ We want a person to talk and Lorisse to sort: the house, the work, a client, a p
 - **C-6.1** `plop` says each repository with what it is for, so that a memory is filed where its subject lives, a repository inside another said under it.
 - **C-6.2** The rules `plop` gives say when: a subject that keeps coming and has no repository of its own gets one, said in one line; a piece found in the wrong one is moved; the person is never asked to choose where a thing goes.
 
-## 7. Behaviour
+## 7. What is new
 
-none: the rows that hold for any call are in the contract of `tools`.
+We want a person who updated Lorisse to hear from Lorisse what changed, once, in their own conversation, and never to find that a new version did something behind their back.
 
-## 8. Wanted, not promised yet
+- **C-7.1** The first `plop` on a machine after a new version says, in a few lines, what is new since the version that machine last announced, and says it once. A machine that never ran Lorisse is told nothing: a new person is not told the history.
+- **C-7.2** What is new is written with the program, one short entry a version, in plain words for someone who does not code. At most the three last versions are said; the rest is on the site's page.
+- **C-7.3** A new version never changes by itself what leaves the machine, nor what Lorisse does without being asked: an ability that does either stays off until the person says yes in conversation, and its entry says so.
+
+## 8. Behaviour
+
+The rows that hold for any call are in the contract of `tools`.
+
+| Situation | Reaction |
+|---|---|
+| The home folder cannot be written | `plop` says what is new all the same and nothing else fails; with nothing kept, it says it again at the next `plop` |
+| A machine that ran Lorisse before this was built | nothing is kept there, and it knows a memory folder: its next `plop` says, once, what is new since the version before the sync between machines |
+
+## 9. Wanted, not promised yet
 
 none
 
-## 9. Non-goals
+## 10. Non-goals
 
 none

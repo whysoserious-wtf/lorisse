@@ -114,7 +114,7 @@ pub fn remembered_file() -> Option<PathBuf> {
 }
 
 /// The folder this machine remembers, when its file names one.
-fn remembered() -> Option<PathBuf> {
+pub(crate) fn remembered() -> Option<PathBuf> {
     let text = fs::read_to_string(remembered_file()?).ok()?;
     let line = text.lines().next()?.trim();
     (!line.is_empty()).then(|| PathBuf::from(line))

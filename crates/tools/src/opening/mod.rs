@@ -1,11 +1,14 @@
 //! Opening: `plop`, the word that starts a conversation: the person's own intro, else the
 //! plugin's, each repository's own intro, then the state of the memory and of its sync (synced
-//! first when sync is automatic), what the person's rules rule, the journal's last day and the
-//! rules of keeping; the instructions the program gives the Claude app when it connects; and
-//! `rule`, the person's answer written in their rules (`rules.rs`).
+//! first when sync is automatic), what is new since this machine last heard (`news.rs`), what
+//! the person's rules rule, the journal's last day and the rules of keeping; the instructions
+//! the program gives the Claude app when it connects; and `rule`, the person's answer written
+//! in their rules (`rules.rs`).
 
+mod news;
 mod rules;
 
+pub(crate) use news::keep as keep_version;
 pub(crate) use rules::rule;
 
 use std::fs;
@@ -98,6 +101,11 @@ pub fn plop() -> Answer {
     if let Some(arrived) = synced.as_deref().and_then(sync::arrived_paragraph) {
         lines.push(String::new());
         lines.push(arrived);
+    }
+    let holds_memories = memory.entries().iter().any(|e| e.layer == Layer::Memory);
+    if let Some(news) = news::heard(holds_memories) {
+        lines.push(String::new());
+        lines.push(news);
     }
     lines.push(String::new());
     lines.push(rules::ruled(&root));

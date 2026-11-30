@@ -59,7 +59,7 @@ Lorisse reads a memory folder, files in it, and opens a conversation with your o
 | 8. keeping it true | a memory corrected, one that no longer holds put aside and never deleted, and the journal, a page a day | built, version 0.6.0 |
 | 9. the drawers | Lorisse sorts by itself: a repository made for a subject that has none, a piece moved when it sits in the wrong one, and a first day where you talk about yourself and it makes the drawers | built, version 0.7.0 |
 | 10. the rule asked once | the first time you ask for a new kind of thing (read the mail, list the files), Lorisse asks how you want it from now on and writes your answer in your rules file; the Claude app always asks you before a rule is written, so Lorisse cannot give itself a right | built, version 0.8.0, not released; not yet seen working in a clean try with Claude |
-| 11. several machines | your memory the same on each of your machines, through your own remote: what one filed arrives on the other, two numbers given twice are told apart, and with your yes it happens by itself; each repository may add its own intro | built in version 0.9.0; the program is now 0.10.0, built, not released |
+| 11. several machines | your memory the same on each of your machines, through your own remote: what one filed arrives on the other, two numbers given twice are told apart, and with your yes it happens by itself; each repository may add its own intro | built in version 0.9.0; the program is now 0.11.0 (what is new said once at the first `plop` after an update), built, not released |
 | 7. the keeper | the skill that holds the rules of filing: what is filed at once, what stays a proposal, what is never done | after |
 
 Tasks, the inbox and "what to do next" come after the memory itself is in place.

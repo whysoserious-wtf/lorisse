@@ -1,0 +1,8 @@
+# What is new, one entry a version, newest first: "<version>: <one or two sentences>", in plain words for someone who does not code.
+# An ability that changes what leaves the machine, or what Lorisse does without being asked, says "off until the person says yes" and the tool that turns it on.
+0.11.0: Lorisse says what is new at the first plop after an update, once; the list is on lorisse.ai.
+0.10.0: A memory kept apart, a work one for instance, can have drawers of its own; they stay with it and nothing of them is written in the rest of the memory.
+0.9.0: The memory can stay in step between several machines: what is filed on one arrives on the other, through the person's own remote. Off until the person says yes (sync, auto: on): offer it once, in plain words.
+0.8.0: The person's rules: the first time they ask for a new kind of thing, Lorisse asks once how they want it from now on.
+0.7.0: Drawers: Lorisse sorts by subject by itself, makes a drawer when a subject keeps coming, and moves what sat in the wrong one.
+0.6.0: A memory kept true: what changed is corrected, what no longer holds is put aside with its reason, never deleted; and a journal, a page a day.

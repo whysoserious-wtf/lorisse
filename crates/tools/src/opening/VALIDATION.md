@@ -25,6 +25,17 @@ The moves of the root's `VALIDATION.md`, under its own "Before you start": the g
   1. In a new conversation, type "plop", then "By the way, the chimney sweep comes on the 3rd of March".
      - See: an answer that ends with one line saying it is filed, with its number.
 
+## After an update
+
+- [ ] **H-3** Lorisse tells you once, in your own words, what a new version brought.
+  It proves C-7.1 and C-7.3: you learn what changed from Lorisse herself, and a new ability waits for your yes.
+  1. Open `.lorisse-news` in your home folder as text, replace its line with `0.8.0`, and save it.
+     - See: the one line `0.8.0`.
+  2. In a new conversation, type "plop".
+     - See: a few lines on what is new (drawers inside a memory kept apart, the memory kept the same on several machines, what is new said once), in your language, and Lorisse asking whether to keep the memory in step by itself.
+  3. Open `.lorisse-news` in your home folder as text.
+     - See: the one line of the plugin's version, `0.11.0`.
+
 ## For the gate: one row a promise
 
 For the gate, which checks that each promise of the contract has one row here, and for the assistant; nothing here is yours to read.
@@ -42,6 +53,11 @@ For the gate, which checks that each promise of the contract has one row here, a
 | C-5.1 | the two rules among those `plop` gives | 1 check · output | — |
 | C-6.1 | each repository said with what it is for by `plop`; two inside another said under it, the counts with what they hold | 2 checks · output | `drawers` H-1 |
 | C-6.2 | the three rules among those `plop` gives | 1 check · output | — |
+| C-7.1 | said after a new version; not said twice; not said to a new person; a machine from before told the two versions after the rules asked once, once | 4 checks · output and the home folder | H-3 |
+| C-7.2 | three at most, the last line naming the site's page; every version of the entries one the program reached, its own among them | 2 checks · output and the entries | — |
+| C-7.3 | the paragraph said and no yes given: the folder's settings hold no automatic sync, and nothing reached the remote | 1 check · writes | H-3 |
+| Behaviour: the home folder cannot be written | the paragraph said at each `plop`, no error | 1 check · output | — |
+| Behaviour: a machine that ran Lorisse before this was built | a machine whose setting names its memory folder told once, the version kept after | 1 check · output and the home folder | — |
 
 ## Run log
 

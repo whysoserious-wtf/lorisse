@@ -15,8 +15,17 @@ What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
 ```text
 opening/
 ├── mod.rs        plop, the intro's lines, the rules of keeping, the instructions, the state of the memory
+├── news.rs       what is new since this machine last heard: the entries read, the version kept in the home folder
+├── news.txt      the entries, compiled in: one line a version, `<version>: <one or two sentences>`
 └── rules.rs      what plop says the person's rules rule; rule, through the guard's writer and one commit of the store
 ```
+
+## Chosen, not promised
+
+The choices of this build, for whoever works on the code. The contract does not promise them: another choice can be made later without the contract changing.
+- The version last announced: one line, the version, in `.lorisse-news` in the home folder (`LORISSE_HOME`, else the person's own), beside `.lorisse-folder`. `start` writes it when it makes a new folder; `plop` writes it after it speaks, or when nothing was kept and the machine knew no memory folder.
+- A machine with nothing kept that remembers a folder, or whose setting names the folder of the call and that folder holds a memory, is taken to have last heard 0.8.0.
+- The paragraph comes after the line on sync (and what arrived) and before the person's rules; three entries at most, newest first, then a line naming `https://lorisse.ai/nouveautes/` when more were left out.
 
 ## The tools
 

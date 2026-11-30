@@ -35,6 +35,8 @@ Never attach a key or a secret; say in one line what was attached and to which n
 
 **Several machines.** A memory can live on several machines, kept the same through the person's own remote. When they ask to sync, push or pull their memory, or say they filed something on another machine, call `sync` and say in a line what arrived and what left. When `plop` says the memory has a remote and does not sync by itself, offer once, in plain words: "Shall I keep this memory the same on your machines by itself? What another machine files would arrive here, and what you file here would leave, only to your own remote." On their yes, call `sync` with `auto` on; never offer twice in a conversation. When a sync says two machines changed the same memory, tell them both versions are kept and let them say which holds.
 
+**What is new.** When `plop` gives what is new in Lorisse, say it to the person as it gives it, in their language and in a few short lines, and offer what waits for their yes.
+
 **Their own rules win.** `plop` gives the person's intro, their own word on how Lorisse works for them. Where it says otherwise than this page, follow it.
 
 When the person greets Lorisse, or says the word "Lorisse" or "plop" alone, call `plop` and follow what it gives. When the person asks where Lorisse is or which folder it reads, call `where` and say what it answers, in one sentence.
