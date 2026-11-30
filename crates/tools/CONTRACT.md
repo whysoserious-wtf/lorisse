@@ -28,8 +28,8 @@ Does not:
 
 We want a question never to change the folder, so that reading is safe to try on a real one.
 
-- **C-4.1** The program opens no network connection. The reading tools start no other program; the writing tools start one, `git`, and only in the memory folder, save `plop`, which starts git to count what is not sent and, when sync is automatic, to sync (`sync` C-4.6).
-- **C-4.2** The reading tools are declared to the Claude app as tools that only read, and the writing tools as tools that write, so the person can let the first run without being asked and keep a say on the second.
+- **C-4.1** The program opens no network connection. The four tools that only answer a question (`where`, `search`, `read`, `links`) start no other program; the others start one, `git`, and only in the memory folder. `plop` starts it to count what is not sent and, when sync is automatic, to sync (`sync` C-4.6).
+- **C-4.2** The four tools that only answer a question are declared to the Claude app as tools that only read, and every other tool as one that writes, `plop` among them since it can bring the folder in step; so the person can let the first run without being asked and keep a say on the others.
 
 ## 5. What is shown
 
