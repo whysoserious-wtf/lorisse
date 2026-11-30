@@ -225,12 +225,11 @@ impl Temp {
     }
 }
 
-/// Every file under `dir` but its `.git` folder, with its bytes.
+/// Every file under `dir` but its `.git` folder, with its bytes. The `.git` folder is never
+/// walked: git may still be tidying it in the background (seen on a Mac), and a file of its
+/// own that goes away between the listing and the read is no business of this check.
 pub fn files_of(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    snapshot(dir)
-        .into_iter()
-        .filter(|(p, _)| !p.strip_prefix(dir).unwrap().starts_with(".git"))
-        .collect()
+    walk(dir, true)
 }
 
 /// The commits of `dir`, newest first, one line each.
@@ -240,15 +239,29 @@ pub fn log(dir: &Path) -> Vec<String> {
 
 /// Every file under `dir`, the `.git` folder included, with its bytes.
 pub fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    walk(dir, false)
+}
+
+/// The walk behind `files_of` and `snapshot`. A file or a folder that goes away between its
+/// listing and its read is left out, never a panic: only git's own temporary files do that.
+fn walk(dir: &Path, skip_git: bool) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut out = BTreeMap::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for entry in fs::read_dir(&d).unwrap() {
-            let entry = entry.unwrap();
-            if entry.file_type().unwrap().is_dir() {
-                stack.push(entry.path());
-            } else {
-                out.insert(entry.path(), fs::read(entry.path()).unwrap());
+        let Ok(entries) = fs::read_dir(&d) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if skip_git && path.strip_prefix(dir).map(|p| p.starts_with(".git")).unwrap_or(false) {
+                continue;
+            }
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => stack.push(path),
+                Ok(_) => {
+                    if let Ok(bytes) = fs::read(&path) {
+                        out.insert(path, bytes);
+                    }
+                }
+                Err(_) => {}
             }
         }
     }
