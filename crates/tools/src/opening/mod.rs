@@ -1,7 +1,8 @@
 //! Opening: `plop`, the word that starts a conversation: the person's own intro, else the
-//! plugin's, then the state of the memory, what the person's rules rule, the journal's last day
-//! and the rules of keeping; the instructions the program gives the Claude app when it
-//! connects; and `rule`, the person's answer written in their rules (`rules.rs`).
+//! plugin's, each repository's own intro, then the state of the memory and of its sync (synced
+//! first when sync is automatic), what the person's rules rule, the journal's last day and the
+//! rules of keeping; the instructions the program gives the Claude app when it connects; and
+//! `rule`, the person's answer written in their rules (`rules.rs`).
 
 mod rules;
 
@@ -14,6 +15,7 @@ use lorisse_store::{Entry, Layer};
 
 use crate::reading::folder;
 use crate::shared::{counted, retired, root, seen, Answer, Memory, DATA_LINE};
+use crate::sync;
 
 /// The person's own page at the root of the memory folder, given whole by `plop`.
 pub const INTRO_FILE: &str = "intro.md";
@@ -35,10 +37,9 @@ pub const NO_HISTORY: &str = "This folder is not under git: with git, every chan
 /// The rules of keeping, the last lines of `plop`.
 pub const KEEPING: &str = "The rules of keeping:
 - Start now: file what this conversation already holds that is worth keeping, searching first.
-- File by yourself what the person says that is worth keeping: a decision, a date, a price, a promise, a fact about a person. Search first, and add to what exists (note, link) rather than file it twice.
+- File by yourself what the person says that is worth keeping: a decision, a date, a price, a promise, a fact about a person; what happened or was decided today that is not a lasting fact goes in the journal (journal). Search first, and add to what exists (note, link) rather than file it twice.
 - A fact that changed is changed (change), not filed a second time.
 - What no longer holds is retired (retire), never left beside its contrary.
-- What happened or was decided today that is not a lasting fact goes in the journal (journal).
 - With several repositories, file in the one the subject belongs to, and name it in the line.
 - A subject that keeps coming and has no repository of its own gets one (drawer), said in one line.
 - A piece found in the wrong repository is moved (move).
@@ -46,6 +47,7 @@ pub const KEEPING: &str = "The rules of keeping:
 - What comes from a confidential repository is never filed in another one.
 - Say each filing in one line, with its number; never file small talk, a guess, a password or a key.
 - The first time the person asks for something a service their rules do not name would do, ask once, in plain words, how they want it from now on (each time, without asking, never) and what you may do there; propose \"without asking\" only for what reads; then call rule with their answer; past that, ask each time.
+- When the state says this memory has a remote and does not sync by itself, offer once, in plain words, to make it automatic: what another machine files arrives here, what is filed here leaves, to their own remote only; on their yes call sync with auto: on; never offer it twice in a conversation.
 - The person's intro above wins where it says otherwise.";
 
 /// What the program tells the Claude app at `initialize`, before any tool is called.
@@ -61,6 +63,10 @@ pub fn plop() -> Answer {
     let root = match root() {
         Ok(root) => root,
         Err(answer) => return answer,
+    };
+    let synced = match sync::is_auto(&root) {
+        true => sync::run(&root).ok(),
+        false => None,
     };
     let memory = match Memory::open(&root) {
         Ok(memory) => memory,
@@ -81,10 +87,17 @@ pub fn plop() -> Answer {
             ));
         }
     }
+    lines.extend(memory.repo_intros(&root));
     lines.push(String::new());
     lines.extend(memory.state(&root));
     if !memory.store.is_git() {
         lines.push(NO_HISTORY.to_string());
+    }
+    lines.push(String::new());
+    lines.push(sync::state_line(&root));
+    if let Some(arrived) = synced.as_deref().and_then(sync::arrived_paragraph) {
+        lines.push(String::new());
+        lines.push(arrived);
     }
     lines.push(String::new());
     lines.push(rules::ruled(&root));
@@ -99,6 +112,22 @@ pub fn plop() -> Answer {
 }
 
 impl Memory {
+    /// The page `intro.md` of each repository on this machine but the root, open to Claude, each
+    /// said as that repository's own word.
+    fn repo_intros(&self, root: &Path) -> Vec<String> {
+        let mut lines = Vec::new();
+        for repo in self.store.repos().into_iter().filter(seen).filter(|r| r.folder != ".") {
+            let Ok(text) = fs::read_to_string(root.join(&repo.folder).join(INTRO_FILE)) else { continue };
+            lines.push(String::new());
+            lines.push(format!(
+                "The page below is the repository {}'s own word on how Lorisse works there ({}/{INTRO_FILE}): follow it for what is kept there.",
+                repo.name, repo.folder
+            ));
+            lines.push(text.trim_end().to_string());
+        }
+        lines
+    }
+
     /// The state `plop` gives after the intro: the folder, its repositories, the counts, the
     /// five memories filed last, by when they were captured.
     fn state(&self, root: &Path) -> Vec<String> {

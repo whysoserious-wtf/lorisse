@@ -34,6 +34,7 @@ crates/store/
 - Opens either of those two for a named model provider (`Store::open_read_for`, `Store::open_write_for`): a confidential repository whose row names that provider among its `providers` is then seen, read and written as any other, and its state says `open`. The plugin opens for `anthropic`.
 - Writes a settings file of the folder's root other than `config.yaml` as one commit signed as Lorisse's, the file put back when the commit fails, written without a commit when the folder is not under git (`Store::write_setting`): the door the plugin's `rule` uses for the person's rules file.
 - A memory filed in a repository that keeps its own history and counts with the folder's counter makes one more commit, the counter's, in the folder's own history; an undo never takes that one back, since a number is given once.
+- Runs git for the plugin's `sync`, toward the person's own remotes (`remote::git_in`): one call at a time, stopped past 20 s, never asking at a terminal; and reads `sync: auto` in `config.yaml`, the person's choice of an automatic sync.
 - Checks a folder and reports each problem found.
 
 ## The proposal file

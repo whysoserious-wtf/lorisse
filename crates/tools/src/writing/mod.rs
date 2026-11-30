@@ -83,6 +83,9 @@ pub(crate) fn link(memory: &mut Memory, from: &str, to: &str) -> Answer {
 
 pub(crate) fn undo(memory: &mut Memory, change: Option<&str>) -> Answer {
     let change = change.map(shared::as_number);
+    if let Some(said) = crate::sync::undo_stops(memory, change.as_deref()) {
+        return Answer::ok(said.to_string());
+    }
     match memory.store.undo_change(change.as_deref()) {
         Ok(Some(undone)) => {
             let mut said = format!(

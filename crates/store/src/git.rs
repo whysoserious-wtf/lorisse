@@ -74,7 +74,7 @@ pub(crate) fn run(root: &Path, args: &[&str], who: Who) -> Result<String, StoreE
 }
 
 /// Author and committer set to `name <email>`, whatever the folder's own identity.
-fn sign(command: &mut Command, name: &str, email: &str) {
+pub(crate) fn sign(command: &mut Command, name: &str, email: &str) {
     let mail = format!("user.email={email}");
     let user = format!("user.name={name}");
     command.args(["-c", &user, "-c", &mail]);
@@ -89,13 +89,13 @@ fn sign(command: &mut Command, name: &str, email: &str) {
 }
 
 #[cfg(windows)]
-fn hide_window(command: &mut Command) {
+pub(crate) fn hide_window(command: &mut Command) {
     use std::os::windows::process::CommandExt;
     command.creation_flags(CREATE_NO_WINDOW);
 }
 
 #[cfg(not(windows))]
-fn hide_window(_command: &mut Command) {}
+pub(crate) fn hide_window(_command: &mut Command) {}
 
 /// Whether a `git` program can be started on this machine.
 pub(crate) fn available() -> bool {

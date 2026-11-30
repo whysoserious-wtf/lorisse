@@ -99,10 +99,10 @@ never:
   gmail:   [send_message, reply, forward]
 ";
 
-/// Lorisse's seventeen tools.
-pub const LORISSE_TOOLS: [&str; 17] = [
+/// Lorisse's eighteen tools of the first set; `rule` always asks.
+pub const LORISSE_TOOLS: [&str; 18] = [
     "where", "plop", "search", "read", "links", "remember", "note", "link", "attach", "undo",
-    "start", "import", "change", "retire", "journal", "drawer", "move",
+    "start", "import", "change", "retire", "journal", "drawer", "move", "sync",
 ];
 
 /// A tool of this plugin, by its full name.

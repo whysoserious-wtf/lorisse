@@ -1,8 +1,8 @@
 //! Lorisse's plugin program: an MCP server over stdio, one JSON-RPC message a line, with five
-//! reading tools (`where`, `plop`, `search`, `read`, `links`), which write nothing, and thirteen
-//! writing tools (`remember`, `note`, `link`, `attach`, `undo`, `start`, `import`, `change`,
-//! `retire`, `journal`, `drawer`, `move`, `rule`), each at most one commit by Lorisse in the
-//! person's memory folder when it is under git, through the store.
+//! reading tools (`where`, `plop`, `search`, `read`, `links`), thirteen writing tools
+//! (`remember`, `note`, `link`, `attach`, `undo`, `start`, `import`, `change`, `retire`,
+//! `journal`, `drawer`, `move`, `rule`), each at most one commit by Lorisse through the store,
+//! and `sync`, the memory in step with the person's own remotes.
 //! Each tool is declared read-only or writing.
 //! Started with the word `guard`, it is the plugin's guard instead: one tool call judged.
 //! Each subject is a folder of its own; what they share is `shared`.
@@ -15,6 +15,7 @@ mod keeping;
 mod opening;
 mod reading;
 mod shared;
+mod sync;
 mod writing;
 
 use json::Json;
@@ -129,6 +130,7 @@ fn answer(tool: &str, args: Option<&Json>) -> Json {
         "where" => reading::where_is(),
         "plop" => opening::plop(),
         "start" => first_day::start(args),
+        "sync" => sync::call(args),
         "search" | "read" | "links" => reading::call(tool, arg),
         _ => shared::write::call(tool, args),
     });
@@ -149,9 +151,9 @@ fn answer(tool: &str, args: Option<&Json>) -> Json {
 }
 
 /// Every tool, in the order `tools/list` gives them.
-const NAMES: [&str; 18] = [
+const NAMES: [&str; 19] = [
     "where", "plop", "search", "read", "links", "remember", "note", "link", "attach", "undo",
-    "start", "import", "change", "retire", "journal", "drawer", "move", "rule",
+    "start", "import", "change", "retire", "journal", "drawer", "move", "rule", "sync",
 ];
 
 /// What a tool does to the folder, as its annotations declare it.
@@ -163,6 +165,8 @@ enum Does {
     Writes,
     /// Writes, adding only, a second same call changing nothing.
     WritesOnce,
+    /// Writes, adding only, and reaches the person's own remotes.
+    Reaches,
 }
 
 /// What an argument holds.
@@ -199,7 +203,7 @@ fn card(name: &str, description: &str, args: &[Arg], does: Does) -> Json {
         hints.push(("destructiveHint", Json::Bool(false)));
         hints.push(("idempotentHint", Json::Bool(does == Does::WritesOnce)));
     }
-    hints.push(("openWorldHint", Json::Bool(false)));
+    hints.push(("openWorldHint", Json::Bool(does == Does::Reaches)));
     Json::obj(vec![
         ("name", Json::str(name)),
         ("description", Json::str(description)),
@@ -369,6 +373,12 @@ fn tool_list() -> Vec<Json> {
                 Arg("list", Of::Text, "pass, ask or never", true),
             ],
             Does::WritesOnce,
+        ),
+        card(
+            "sync",
+            "Brings this memory in step with the person's own remote: what another machine filed arrives, what was filed here leaves. Use it when the person asks to sync, push or pull their memory, or says they filed something on another machine; with auto on or off only on their word.",
+            &[Arg("auto", Of::Text, "on or off: whether this memory syncs by itself from now on, as the person said", false)],
+            Does::Reaches,
         ),
     ]
 }

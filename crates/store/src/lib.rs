@@ -31,6 +31,7 @@ pub mod layer;
 pub mod links;
 pub mod notes;
 pub mod piece;
+pub mod remote;
 pub mod repos;
 pub mod resolution;
 pub mod route;

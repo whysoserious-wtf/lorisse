@@ -34,7 +34,7 @@ fn reading_c_4_1_the_setting_gives_the_folder_whatever_folder_the_program_runs_i
     );
     assert!(got[0].contains(&shown(copy.path())), "{}", got[0]);
     assert!(got[0].contains("the plugin's setting"), "{}", got[0]);
-    assert!(got[0].contains("0.8.0"), "{}", got[0]);
+    assert!(got[0].contains("0.9.0"), "{}", got[0]);
     assert!(got[1].contains("M-0001 [home] · The boiler's contract"), "{}", got[1]);
 }
 
@@ -237,7 +237,7 @@ fn tools_c_4_1_an_empty_path_changes_no_answer_and_the_source_names_no_network()
     assert!(writes[1].starts_with("This memory folder keeps no history"), "{}", writes[1]);
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut sources = Vec::new();
-    let subjects = ["src/shared", "src/reading", "src/opening", "src/writing", "src/files", "src/keeping", "src/drawers", "src/first_day"];
+    let subjects = ["src/shared", "src/reading", "src/opening", "src/writing", "src/files", "src/keeping", "src/drawers", "src/first_day", "src/sync"];
     let others = ["src", "../store/src", "../store/src/actions", "../guard/src"];
     for dir in subjects.iter().chain(others.iter()) {
         for entry in fs::read_dir(manifest.join(dir)).unwrap() {

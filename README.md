@@ -12,7 +12,7 @@ The folder `plugin/` is what the Claude app installs, and nothing else ships. It
 
 | Piece | Where | What it is |
 |---|---|---|
-| the program | `plugin/server/` | a small program the Claude app starts on your machine. It gives Claude a short list of tools and nothing else. It is the only thing that will ever read or write your memory folder. |
+| the program | `plugin/server/` | a small program the Claude app starts on your machine. It gives Claude nineteen tools and nothing else. It is the only thing that will ever read or write your memory folder. |
 | the skill | `plugin/skills/lorisse/` | one page that tells Claude when to use the tools, and the rules to follow |
 | the cards | `plugin/.claude-plugin/`, `plugin/.mcp.json`, `plugin/hooks/` | the plugin's name and version, the line that says how to start the program, and the line that starts it as the guard before a tool call |
 
@@ -39,6 +39,7 @@ The program's source, `crates/tools/src/`, is one folder a subject, each with it
 - `keeping/`: the memory kept true, and the journal
 - `drawers/`: a repository made by Lorisse, a piece moved
 - `first_day/`: a new person's folder, and what another assistant remembers
+- `sync/`: the memory in step on several machines, through your own remote
 
 What is common to them, the protocol and what holds whatever the tool, is `crates/tools/` itself, with its own three pages.
 
@@ -58,11 +59,12 @@ Lorisse reads a memory folder, files in it, and opens a conversation with your o
 | 8. keeping it true | a memory corrected, one that no longer holds put aside and never deleted, and the journal, a page a day | built, version 0.6.0 |
 | 9. the drawers | Lorisse sorts by itself: a repository made for a subject that has none, a piece moved when it sits in the wrong one, and a first day where you talk about yourself and it makes the drawers | built, version 0.7.0 |
 | 10. the rule asked once | the first time you ask for a new kind of thing (read the mail, list the files), Lorisse asks how you want it from now on and writes your answer in your rules file; the Claude app always asks you before a rule is written, so Lorisse cannot give itself a right | built, version 0.8.0, not released; not yet seen working in a clean try with Claude |
+| 11. several machines | your memory the same on each of your machines, through your own remote: what one filed arrives on the other, two numbers given twice are told apart, and with your yes it happens by itself; each repository may add its own intro | built, version 0.9.0, not released |
 | 7. the keeper | the skill that holds the rules of filing: what is filed at once, what stays a proposal, what is never done | after |
 
 Tasks, the inbox and "what to do next" come after the memory itself is in place.
 
-Your folder stays on your machine. Keeping it on GitHub as well is your choice, never required: the program neither pulls nor pushes.
+Your folder stays on your machine. Keeping it on GitHub as well, or on a remote of your own, is your choice, never required: the program reaches it only through `sync`, by itself only when you said yes to the automatic sync, and only toward the remotes you set.
 
 ## Your memory folder
 
@@ -101,6 +103,7 @@ What Claude can ask the program. Memories, people and tags are read; a task or a
 | `drawer` | a name and one sentence on what it is for; `apart` if it must never mix with the rest | a new repository of your memory folder, which Lorisse calls a drawer: its folder, its own numbers (`G-0001`), its line in `config.yaml` with every line of yours left as it was, as one commit. Lorisse makes one by itself when a subject keeps coming and has no place |
 | `move` | one memory or several, and the repository to put them in | each moved with its number, its text, its links and its files, as one commit; nothing is ever taken out of a confidential repository |
 | `rule` | a service, its tools, and `pass`, `ask` or `never` | one rule written in your `rules.yaml`, every other line left as it was, as one commit; the Claude app asks you each time before it runs, whatever your rules say |
+| `sync` | nothing, or `auto` on or off | each repository in step with your own remote: what another machine filed arrives, what was filed here leaves, one line a repository; a number given on both machines is given the next free one here; the same piece changed on both is never guessed, both versions kept. `auto: on` writes `sync: auto` in `config.yaml`: then `plop` syncs first and each filing leaves after its commit |
 | `journal` | a text; a day and a repository if wanted | the time and the text added at the end of that day's page (`journal/2026-11-27.md`), today unless a day is named, as one commit. `read` takes a day and gives its page |
 
 | `start` | nothing, or a place, your name, what you want to remember, how you like to be answered | your memory folder made ready (`Lorisse` in your home folder unless you name a place), under git when git is on the machine, with your page of intro; this machine remembers it. It ends with a text to copy for another assistant, to get back what it remembers of you |
@@ -140,7 +143,7 @@ claude plugin update lorisse@lorisse
 
 Then close the app and open it again: while it runs, it holds the old program.
 
-The program runs on your own machine. Cowork and Claude Code start it; a plain chat does not. It opens no network connection.
+The program runs on your own machine. Cowork and Claude Code start it; a plain chat does not. It opens no network connection itself: to sync, it starts git toward your own remotes, and nowhere else.
 
 ## Build it yourself
 

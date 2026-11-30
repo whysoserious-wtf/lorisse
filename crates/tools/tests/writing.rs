@@ -48,14 +48,14 @@ fn tools_c_4_2_the_reading_tools_are_declared_read_only_and_the_writing_tools_as
         let name = tool.get("name").and_then(Json::as_str).unwrap();
         let reads = ["where", "plop", "search", "read", "links"].contains(&name);
         assert_eq!(hint(tool, "readOnlyHint"), Some(Json::Bool(reads)), "{name}");
-        assert_eq!(hint(tool, "openWorldHint"), Some(Json::Bool(false)), "{name}");
+        assert_eq!(hint(tool, "openWorldHint"), Some(Json::Bool(name == "sync")), "{name}: only sync reaches beyond the folder, to the person's own remote");
         if !reads {
             assert_eq!(hint(tool, "destructiveHint"), Some(Json::Bool(false)), "{name}");
             let once = ["link", "start", "change", "retire", "drawer", "move", "rule"].contains(&name);
             assert_eq!(hint(tool, "idempotentHint"), Some(Json::Bool(once)), "{name}");
         }
     }
-    assert_eq!(tools.len(), 18);
+    assert_eq!(tools.len(), 19);
 }
 
 // ---------------------------------------------------------------------------------------------

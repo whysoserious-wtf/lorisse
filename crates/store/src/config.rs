@@ -54,6 +54,8 @@ pub struct StoreConfig {
     pub repos: Vec<RepoRow>,
     /// The largest file `attach` copies in, in MB.
     pub attach_limit_mb: u64,
+    /// `auto` when the folder syncs with its own remotes by itself; empty otherwise.
+    pub sync: String,
 }
 
 /// The largest file `attach` copies in when the folder's settings say nothing, in MB.
@@ -141,6 +143,7 @@ impl Default for StoreConfig {
             person_sections: ["What I know".into(), "How I handle".into()],
             repos: Vec::new(),
             attach_limit_mb: ATTACH_LIMIT_MB,
+            sync: String::new(),
         }
     }
 }

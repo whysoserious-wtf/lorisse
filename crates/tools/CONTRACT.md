@@ -16,13 +16,13 @@ The program the Claude app starts on the person's machine: it speaks the app's p
 
 Does not:
 
-- Answer a tool's question → its subject: `reading`, `opening`, `writing`, `files`, `keeping`, `drawers`, `first_day`.
+- Answer a tool's question → its subject: `reading`, `opening`, `writing`, `files`, `keeping`, `drawers`, `first_day`, `sync`.
 - Say whether a call passes, asks or is refused → `guard`, by the person's rules.
 - Read a piece's file, its number, the confidential mark → `store`.
 
 ## 3. Depends on
 
-`store`, `guard`, and its subjects: `reading`, `opening`, `writing`, `files`, `keeping`, `drawers`, `first_day`. Nothing else from the repository.
+`store`, `guard`, and its subjects: `reading`, `opening`, `writing`, `files`, `keeping`, `drawers`, `first_day`, `sync`. Nothing else from the repository.
 
 ## 4. Reading writes nothing
 

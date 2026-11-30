@@ -3,6 +3,7 @@
 //! Each opens the memory folder for writing at its call, without the confidential right; under
 //! git it checks that git can commit there and makes at most one commit by Lorisse, through the
 //! store; not under git it writes the files alone. A refusal is one sentence and writes nothing.
+//! With sync automatic, what a call committed is then sent (`sync`).
 
 use std::path::Path;
 
@@ -11,7 +12,7 @@ use lorisse_store::{Blocked, Layer, NewMemory, PieceId, Revision, StoreError, Wr
 use crate::json::Json;
 use crate::reading::folder;
 use crate::shared::{self, Answer, Found, Memory};
-use crate::{drawers, files, first_day, keeping, opening, writing};
+use crate::{drawers, files, first_day, keeping, opening, sync, writing};
 
 /// What one writing call asks, its arguments read.
 enum Asked {
@@ -50,20 +51,32 @@ pub fn call(tool: &str, args: Option<&Json>) -> Answer {
     if let Some(blocked) = memory.store.write_blocked() {
         return Answer::error(blocked_sentence(&blocked, &root));
     }
+    let mut answer = written(&mut memory, &root, asked);
+    if !answer.is_error {
+        if let Some(said) = sync::send_after(&root) {
+            answer.text.push(' ');
+            answer.text.push_str(said);
+        }
+    }
+    answer
+}
+
+/// The call made by its subject's tool.
+fn written(memory: &mut Memory, root: &Path, asked: Asked) -> Answer {
     match asked {
-        Asked::Remember(new) => writing::remember(&mut memory, &new),
-        Asked::Note(piece, text) => writing::note(&mut memory, &piece, &text),
-        Asked::Link(from, to) => writing::link(&mut memory, &from, &to),
-        Asked::Attach(piece, path) => files::attach(&mut memory, &root, &piece, &path),
-        Asked::Import(text) => first_day::import(&mut memory, &text),
-        Asked::Change(piece, revision) => keeping::change(&mut memory, &piece, &revision),
-        Asked::Retire(piece, reason, by) => keeping::retire(&mut memory, &piece, &reason, by.as_deref()),
-        Asked::Journal(text, day, repo) => keeping::journal(&mut memory, &text, day.as_deref(), repo.as_deref()),
-        Asked::Drawer(name, about, apart) => drawers::drawer(&mut memory, &name, &about, apart),
-        Asked::Move(pieces, repo) => drawers::move_to(&mut memory, &pieces, &repo),
-        Asked::Rule(service, tools, list) => opening::rule(&mut memory, &root, &service, &tools, &list),
+        Asked::Remember(new) => writing::remember(memory, &new),
+        Asked::Note(piece, text) => writing::note(memory, &piece, &text),
+        Asked::Link(from, to) => writing::link(memory, &from, &to),
+        Asked::Attach(piece, path) => files::attach(memory, root, &piece, &path),
+        Asked::Import(text) => first_day::import(memory, &text),
+        Asked::Change(piece, revision) => keeping::change(memory, &piece, &revision),
+        Asked::Retire(piece, reason, by) => keeping::retire(memory, &piece, &reason, by.as_deref()),
+        Asked::Journal(text, day, repo) => keeping::journal(memory, &text, day.as_deref(), repo.as_deref()),
+        Asked::Drawer(name, about, apart) => drawers::drawer(memory, &name, &about, apart),
+        Asked::Move(pieces, repo) => drawers::move_to(memory, &pieces, &repo),
+        Asked::Rule(service, tools, list) => opening::rule(memory, root, &service, &tools, &list),
         Asked::Undo(_) if !memory.store.is_git() => Answer::ok(writing::NO_UNDO.to_string()),
-        Asked::Undo(change) => writing::undo(&mut memory, change.as_deref()),
+        Asked::Undo(change) => writing::undo(memory, change.as_deref()),
     }
 }
 

@@ -17,10 +17,11 @@ Does not:
 - Find the memory folder → `reading`.
 - File, change or sort what the rules of keeping speak of → `writing`, `keeping`, `drawers`.
 - Decide when a tool is called, or how a piece is filed → `keeper`.
+- Bring the memory in step with its remote → `sync`.
 
 ## 3. Depends on
 
-`store`, `tools`, `reading`. Nothing else from the repository.
+`store`, `tools`, `reading`, `sync`. Nothing else from the repository.
 
 ## 4. Starting a conversation
 
@@ -32,6 +33,8 @@ We want one word, "Lorisse" or "plop", to start Lorisse as the person set it up,
 - **C-4.4** `plop` ends with the rules of keeping, in a few lines: what is filed without being asked, starting with what the conversation already holds; what is never filed; how a filing is said; with several repositories, that a memory goes to the one its subject belongs to, and that what comes from a confidential one is never filed in another. So each conversation opened with it starts with the rules in front of Claude, whatever else it has read.
 - **C-4.5** When the Claude app connects to the program, the program gives it its own short instructions, which the app keeps in front of Claude for the whole conversation: what Lorisse is, to search it when the person asks what they know, and that filing by itself starts once `plop` has been called in the conversation; before that, Lorisse files only when asked.
 - **C-4.6** Every text the program gives Claude says the same of filing: the instructions at the connection, the description of each writing tool, and the rules of `plop`. None says "only when asked" where another says "by yourself".
+- **C-4.7** After the person's intro, `plop` gives the page `intro.md` of each repository of the folder that is on this machine, each said as that repository's own word on how Lorisse works there. A repository not on this machine, or not open to Claude, gives none.
+- **C-4.8** With the state, `plop` says in one line whether the memory syncs by itself, how many changes are not sent yet, or that it has no remote; and, when sync is automatic, what arrived since the last time.
 
 ## 5. Keeping the memory true
 
