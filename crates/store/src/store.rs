@@ -233,7 +233,18 @@ impl Store {
     /// Lorisse cannot add a line to, a blocked write); [`StoreError::Git`], the folder as it was.
     pub fn drawer(&mut self, name: &str, about: &str, apart: bool) -> Result<Drawn, StoreError> {
         self.writable("drawer")?;
-        drawers::drawer(self, name, about, apart)
+        drawers::drawer(self, name, about, apart, None)
+    }
+
+    /// Make `<inside>/<name>` inside the repository `inside` names (the root when `None`): its
+    /// folder and counter there, its row in that one's own `config.yaml` (made when absent), one
+    /// commit of that one's history; kept apart with it when it is.
+    ///
+    /// # Errors
+    /// As [`Store::drawer`]; [`StoreError::Invalid`] (not there, not here, itself inside another).
+    pub fn drawer_in(&mut self, name: &str, about: &str, apart: bool, inside: Option<&str>) -> Result<Drawn, StoreError> {
+        self.writable("drawer")?;
+        drawers::drawer(self, name, about, apart, inside)
     }
 
     /// Move memories to the repository named: each keeps its number, text, header, links and
@@ -261,6 +272,12 @@ impl Store {
     /// The name of the repository `name` is taken by, capitals ignored; `None` when it is free.
     pub fn repo_named(&self, name: &str) -> Option<String> {
         drawers::taken_name(self, name)
+    }
+
+    /// The name of the repository `name` would be taken by once made inside the repository
+    /// `inside` names (as [`Store::repo_named`] when `None`), capitals ignored.
+    pub fn repo_named_in(&self, name: &str, inside: Option<&str>) -> Option<String> {
+        drawers::taken_in(self, name, inside)
     }
 
     /// Take back Lorisse's last change still standing, or the one named (a commit, or a piece's

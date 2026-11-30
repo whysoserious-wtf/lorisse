@@ -29,6 +29,8 @@ We want a person to talk and Lorisse to sort: the house, the work, a client, a p
 - **C-4.1** `drawer` makes a new repository in the memory folder from a name and one sentence on what it is for: its folder, a numbering of its own, and its line in the folder's settings, as one commit that `undo` takes back. A name already taken is refused; nothing the person wrote in the settings is changed.
 - **C-4.2** `move` puts one memory, or several, in another repository: each keeps its number, its text, its links and its files, and what links to it still leads to it. It is one commit, and `undo` puts them back.
 - **C-4.3** `drawer` can make a repository kept apart: marked confidential and open to Claude (`tools` C-5.3), for what must never mix with the rest. `move` never takes a piece out of a confidential repository: asked to, it refuses in one sentence.
+- **C-4.4** `drawer` can make the repository inside another one: its folder, its numbering and its line are written in that repository's own folder and settings, as one commit of that repository's history, so that it travels with it and nothing of it is written in the rest of the memory. It is named `<the repository>/<its name>` wherever a repository is named, so a `dev` at work and a `dev` at home are never mixed.
+- **C-4.5** A repository inside another follows it: kept apart when it is, open to Claude as it is, on the machines where it is. `move` between two repositories of the same one is one commit there; out of a confidential one, it is refused as before (C-4.3).
 
 ## 5. Behaviour
 
@@ -36,6 +38,9 @@ We want a person to talk and Lorisse to sort: the house, the work, a client, a p
 |---|---|
 | `drawer` with a name already taken | one sentence that names the repository there; nothing written |
 | `move` of a piece to the repository it is in | one sentence that says so; nothing written |
+| `drawer` with `in` naming a repository that is not there, or not on this machine | one sentence that says so; nothing written |
+| `drawer` with `in` naming a repository that is itself inside another | one sentence that names the one it is inside; nothing written |
+| `drawer` with `in` and a name already taken inside that repository, or a prefix taken | a name: one sentence that names the repository there, nothing written; a prefix: another one is given, and a repository's own settings that repeat one are refused, naming the file and the prefix |
 
 ## 6. Wanted, not promised yet
 

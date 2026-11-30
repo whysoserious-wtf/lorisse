@@ -1,29 +1,32 @@
-//! The drawers: `drawer` makes a new repository in the memory folder, `move` puts memories in
-//! another one; each one commit in the folder's own history, which undo takes back.
+//! The drawers: `drawer` makes a new repository in the memory folder, or inside one of its
+//! repositories (`in`), `move` puts memories in another one; each one commit in the history that
+//! holds them, which undo takes back.
 
 use lorisse_store::Layer;
 
 use crate::shared::write::{piece_of, refused, short};
 use crate::shared::{Answer, Memory};
 
-/// The root repository's name, the history a drawer's commit is made in.
+/// The root repository's name, the history a commit is said in when the store names none.
 fn root_repo(memory: &Memory) -> String {
     memory.store.repos().first().map(|r| r.name.clone()).unwrap_or_default()
 }
 
-pub(crate) fn drawer(memory: &mut Memory, name: &str, about: &str, apart: bool) -> Answer {
-    if let Some(there) = memory.store.repo_named(name) {
+pub(crate) fn drawer(memory: &mut Memory, name: &str, about: &str, apart: bool, inside: Option<&str>) -> Answer {
+    if let Some(there) = memory.store.repo_named_in(name, inside) {
         return Answer::error(format!(
             "The repository {there} is there already, under that name: nothing was written; file in it, or choose another name."
         ));
     }
-    let made = match memory.store.drawer(name, about, apart) {
+    let made = match memory.store.drawer_in(name, about, apart, inside) {
         Ok(made) => made,
         Err(e) => return refused(e),
     };
-    let kept = match made.apart {
-        true => ", kept apart: confidential and open to Claude, for what must never mix with the rest",
-        false => "",
+    let kept = match (&made.inside, made.apart) {
+        (Some(within), true) => format!(" inside {within}, kept apart with it (confidential and open to Claude)"),
+        (Some(within), false) => format!(" inside {within}"),
+        (None, true) => ", kept apart: confidential and open to Claude, for what must never mix with the rest".to_string(),
+        (None, false) => String::new(),
     };
     let mut said = format!(
         "Made the repository {}{kept}: its folder {}, its memories numbered {}-0001 on",
@@ -32,7 +35,7 @@ pub(crate) fn drawer(memory: &mut Memory, name: &str, about: &str, apart: bool) 
     match &made.commit {
         Some(commit) => said.push_str(&format!(
             ", in one commit of {} ({}); undo takes it back while nothing is filed in it.",
-            root_repo(memory),
+            made.history.clone().unwrap_or_else(|| root_repo(memory)),
             short(commit)
         )),
         None => said.push('.'),
@@ -80,7 +83,7 @@ pub(crate) fn move_to(memory: &mut Memory, pieces: &[String], repo: &str) -> Ans
     match &moved.commit {
         Some(commit) => said.push_str(&format!(
             ", in one commit of {} ({}); undo {it}.",
-            root_repo(memory),
+            moved.history.clone().unwrap_or_else(|| root_repo(memory)),
             short(commit)
         )),
         None => said.push('.'),

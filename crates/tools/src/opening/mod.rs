@@ -41,7 +41,7 @@ pub const KEEPING: &str = "The rules of keeping:
 - A fact that changed is changed (change), not filed a second time.
 - What no longer holds is retired (retire), never left beside its contrary.
 - With several repositories, file in the one the subject belongs to, and name it in the line.
-- A subject that keeps coming and has no repository of its own gets one (drawer), said in one line.
+- A subject that keeps coming and has no repository of its own gets one (drawer), inside the repository it belongs to when that one is kept apart, said in one line.
 - A piece found in the wrong repository is moved (move).
 - Never ask the person where a thing goes: choose the repository yourself.
 - What comes from a confidential repository is never filed in another one.
@@ -128,8 +128,8 @@ impl Memory {
         lines
     }
 
-    /// The state `plop` gives after the intro: the folder, its repositories, the counts, the
-    /// five memories filed last, by when they were captured.
+    /// The state `plop` gives after the intro: the folder, its repositories (one inside another
+    /// listed under it), the counts, the five memories filed last, by when they were captured.
     fn state(&self, root: &Path) -> Vec<String> {
         let repos: Vec<String> = self
             .store
@@ -137,9 +137,10 @@ impl Memory {
             .into_iter()
             .filter(seen)
             .map(|r| {
+                let under = if r.parent.is_some() { "  " } else { "" };
                 let mut said = match r.open {
-                    true => format!("- {} (confidential, kept apart)", r.name),
-                    false => format!("- {}", r.name),
+                    true => format!("{under}- {} (confidential, kept apart)", r.name),
+                    false => format!("{under}- {}", r.name),
                 };
                 if let Some(about) = r.about.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
                     said.push_str(&format!(": {about}"));

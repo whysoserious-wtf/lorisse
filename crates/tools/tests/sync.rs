@@ -403,6 +403,47 @@ fn a_repository_that_keeps_its_own_history_is_synced_with_its_own_remote() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// A drawer made inside a repository with its own history leaves with that repository's push and
+// arrives on the other copy, its row with it (1 check)
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_drawer_made_inside_a_repository_with_its_own_history_travels_with_it_its_row_with_it() {
+    let seed = Temp::git_sample("inner_seed");
+    let config = fs::read_to_string(seed.path().join("config.yaml")).unwrap();
+    seed.write("config.yaml", &format!("{config}  - {{ name: work, folder: work, prefix: W, about: \"The work.\" }}\n"));
+    seed.write(".gitignore", "work/\n");
+    run_git(seed.path(), &["add", "-A"]);
+    run_git(seed.path(), &["commit", "-q", "-m", "the work repository"]);
+    let work_seed = Temp::empty("inner_work_seed");
+    work_seed.write("ids.json", "{\n  \"W\": 0\n}\n");
+    make_git(work_seed.path());
+    let two = Two::from_seed("inner", seed.path());
+    run_git(two.temp.path(), &["clone", "-q", "--bare", &shown(work_seed.path()), "work.git"]);
+    for dir in [&two.here, &two.there] {
+        run_git(dir, &["clone", "-q", "-c", "core.autocrlf=false", &shown(&two.temp.path().join("work.git")), "work"]);
+        configure(&dir.join("work"));
+    }
+    let root_config = two.read(&two.here, "config.yaml");
+    let made = two.here("drawer", r#"{"name":"dev","about":"The development work.","in":"work"}"#);
+    assert!(made.starts_with("Made the repository work/dev inside work: its folder work/dev") && made.contains("in one commit of work ("), "{made}");
+    let filed = two.here("remember", r#"{"title":"The build server","text":"Ordered.","repository":"work/dev"}"#);
+    assert!(filed.starts_with("Filed as D-0001 [work/dev]"), "{filed}");
+    let sent = two.here("sync", "{}");
+    assert!(sent.ends_with(&format!("{IN_STEP}\n- work: nothing arrived, 1 piece left.")), "the root has nothing to send: {sent}");
+    let came = two.there("sync", "{}");
+    assert!(came.ends_with("- work: 1 piece arrived (1 in work), nothing left."), "{came}");
+    let row = "repos:\n  - { name: dev, folder: dev, prefix: D, about: \"The development work.\" }\n";
+    assert_eq!(two.read(&two.there, "work/config.yaml"), row, "its row arrived with it");
+    assert_eq!(two.read(&two.there, "config.yaml"), root_config, "nothing in the root's settings");
+    assert!(two.there.join("work/dev/ids.json").is_file());
+    let read = two.there("read", r#"{"piece":"D-0001"}"#);
+    assert!(read.contains("D-0001 [work/dev] · The build server") && read.contains("Repository: work/dev"), "{read}");
+    let next = two.there("remember", r#"{"title":"The test bench","text":"Booked.","repository":"work/dev"}"#);
+    assert!(next.starts_with("Filed as D-0002 [work/dev]"), "{next}");
+}
+
+// ---------------------------------------------------------------------------------------------
 // opening C-4.7 a repository's own intro given; none for one not on this machine or not open
 // to Claude (2 checks)
 // ---------------------------------------------------------------------------------------------

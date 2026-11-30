@@ -22,7 +22,7 @@ use crate::ids::PieceId;
 use crate::index::{IDS_FILE, io_error, write_atomic};
 use crate::layer::{CONFIDENTIAL, Layer};
 use crate::piece::Piece;
-use crate::repos::{self, Home, ROOT_FOLDER};
+use crate::repos::{self, Home, RepoRow, ROOT_FOLDER};
 use crate::route::Kind;
 use crate::store::Store;
 
@@ -43,6 +43,10 @@ pub struct Drawn {
     pub apart: bool,
     /// Lorisse's commit, its full id; `None` when the folder is not under git.
     pub commit: Option<String>,
+    /// The name of the repository it was made inside; `None` at the root.
+    pub inside: Option<String>,
+    /// The name of the repository whose history holds the commit; `None` without one.
+    pub history: Option<String>,
 }
 
 /// What a move did.
@@ -56,6 +60,8 @@ pub struct Moved {
     pub repo: String,
     /// Lorisse's one commit of the whole call; `None` when nothing moved or no git holds them.
     pub commit: Option<String>,
+    /// The name of the repository whose history holds the commit; `None` without one.
+    pub history: Option<String>,
 }
 
 /// The model provider an apart drawer is opened to.
@@ -68,11 +74,14 @@ pub const APART_PROVIDER: &str = "anthropic";
 /// The word a drawer's commit subject starts with: `drawer(<folder>): ...`.
 const DRAWER_WORD: &str = "drawer";
 
-/// The folder a drawer's commit made, read from its subject; `None` for any other commit.
+/// The folder a drawer's commit made, relative to the history it is in, read from its subject:
+/// one folder name, or two for a repository made inside another; `None` for any other commit.
 pub(crate) fn folder_of_subject(subject: &str) -> Option<String> {
     let rest = subject.strip_prefix(DRAWER_WORD)?.strip_prefix('(')?;
     let (folder, _) = rest.split_once("): ")?;
-    let plain = !folder.is_empty() && !folder.contains(['/', '\\']) && !folder.starts_with('.');
+    let segment = |s: &str| !s.is_empty() && !s.contains('\\') && !s.starts_with('.');
+    let parts: Vec<&str> = folder.split('/').collect();
+    let plain = parts.len() <= 2 && parts.iter().all(|s| segment(s));
     plain.then(|| folder.to_string())
 }
 
@@ -128,17 +137,22 @@ fn slug(name: &str) -> String {
     if out.is_empty() { DRAWER_WORD.to_string() } else { out }
 }
 
-/// A folder for the drawer: its name's, numbered when that one is taken or used by the path rule.
-fn free_folder(store: &Store, name: &str) -> String {
+/// A folder for the drawer, at the root or inside the folder `within`: its name's, numbered when
+/// that one is taken or used by the path rule.
+fn free_folder(store: &Store, name: &str, within: Option<&str>) -> String {
     let base = slug(name);
     let config = &store.config;
+    let full = |f: &str| match within {
+        Some(w) => format!("{w}/{f}"),
+        None => f.to_string(),
+    };
     let taken = |f: &str| {
         config.layer_of(f).is_some()
             || f == config.inbox
             || f == config.archive
             || f == CONFIDENTIAL
-            || config.repos.iter().any(|r| r.folder.eq_ignore_ascii_case(f))
-            || store.root.join(f).exists()
+            || config.repos.iter().any(|r| r.folder.eq_ignore_ascii_case(&full(f)))
+            || store.root.join(full(f)).exists()
     };
     if !taken(&base) {
         return base;
@@ -241,17 +255,28 @@ fn repos_key(line: &str) -> Option<String> {
 /// the last row, in the form and the indent of the rows already there; with no `repos:` yet, the
 /// root's own row and the new one at the end of the file.
 pub(crate) fn with_row(text: &str, root: &str, fields: &[(&str, String)]) -> Result<String, String> {
+    add_row(text, Some(root), fields)
+}
+
+/// As [`with_row`]; with `root` `None` (a repository's own settings), no row of the root is
+/// written before the new one.
+fn add_row(text: &str, root: Option<&str>, fields: &[(&str, String)]) -> Result<String, String> {
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let bare = |l: &str| l.trim_end_matches(['\n', '\r']).to_string();
-    let root_fields = vec![("name", scalar(root)), ("folder", ROOT_FOLDER.to_string())];
+    let root_row = |out: &mut String| {
+        if let Some(root) = root {
+            let root_fields = vec![("name", scalar(root)), ("folder", ROOT_FOLDER.to_string())];
+            out.push_str(&flow_row("  ", &root_fields, nl));
+        }
+    };
     let Some(at) = lines.iter().position(|l| repos_key(&bare(l)).is_some()) else {
         let mut out = text.to_string();
         if !out.is_empty() && !out.ends_with('\n') {
             out.push_str(nl);
         }
         out.push_str(&format!("repos:{nl}"));
-        out.push_str(&flow_row("  ", &root_fields, nl));
+        root_row(&mut out);
         out.push_str(&flow_row("  ", fields, nl));
         return Ok(out);
     };
@@ -259,7 +284,7 @@ pub(crate) fn with_row(text: &str, root: &str, fields: &[(&str, String)]) -> Res
     if value == "[]" {
         let mut out: String = lines[..at].concat();
         out.push_str(&format!("repos:{nl}"));
-        out.push_str(&flow_row("  ", &root_fields, nl));
+        root_row(&mut out);
         out.push_str(&flow_row("  ", fields, nl));
         out.push_str(&lines[at + 1..].concat());
         return Ok(out);
@@ -286,7 +311,8 @@ pub(crate) fn with_row(text: &str, root: &str, fields: &[(&str, String)]) -> Res
     }
     let row = match first_row {
         None => {
-            let mut rows = flow_row("  ", &root_fields, nl);
+            let mut rows = String::new();
+            root_row(&mut rows);
             rows.push_str(&flow_row("  ", fields, nl));
             rows
         }
@@ -321,7 +347,71 @@ pub(crate) fn taken_name(store: &Store, name: &str) -> Option<String> {
     rows.chain(listed).find(|n| n.to_lowercase() == wanted)
 }
 
-pub(crate) fn drawer(store: &mut Store, name: &str, about: &str, apart: bool) -> Result<Drawn, StoreError> {
+/// The name of the repository inside `parent` that `name` would take, capitals ignored; the
+/// name there.
+fn taken_inside(store: &Store, parent: &RepoRow, name: &str) -> Option<String> {
+    let wanted = format!("{}/{}", parent.name.trim(), name.trim()).to_lowercase();
+    let inside = store.config.repos.iter().filter(|r| r.parent.as_deref() == Some(parent.folder.as_str()));
+    inside.map(|r| r.name.clone()).find(|n| n.to_lowercase() == wanted)
+}
+
+/// Whether `name`, made inside the repository `inside` names (at the root when `None`), is the
+/// name of a repository there; the name there.
+pub(crate) fn taken_in(store: &Store, name: &str, inside: Option<&str>) -> Option<String> {
+    match parent_of(store, inside) {
+        Ok(Some(parent)) => taken_inside(store, &parent, name),
+        Ok(None) => taken_name(store, name),
+        Err(_) => None,
+    }
+}
+
+/// The repository a drawer is made inside, by the name `in` gives, capitals ignored: `None` for
+/// none, or for the root's own name.
+fn parent_of(store: &Store, inside: Option<&str>) -> Result<Option<RepoRow>, StoreError> {
+    let Some(name) = inside.map(str::trim).filter(|n| !n.is_empty()) else {
+        return Ok(None);
+    };
+    if name.eq_ignore_ascii_case(CONFIDENTIAL) {
+        return Err(StoreError::Confidential(name.to_string()));
+    }
+    let row = store.config.repos.iter().find(|r| r.name.trim().eq_ignore_ascii_case(name));
+    let Some(row) = row else {
+        if filing::root_name(store).eq_ignore_ascii_case(name) {
+            return Ok(None);
+        }
+        let seen = store.repos().into_iter().filter(|r| (!r.confidential || r.open) && r.present);
+        let names: Vec<String> = seen.map(|r| r.name).collect();
+        return Err(StoreError::Invalid(format!(
+            "no repository is named {name}: the repositories are {}",
+            names.join(", ")
+        )));
+    };
+    if row.folder == ROOT_FOLDER {
+        return Ok(None);
+    }
+    if let Some(above) = &row.parent {
+        let above = store.config.repos.iter().find(|r| &r.folder == above).map_or(above.as_str(), |r| r.name.as_str());
+        return Err(StoreError::Invalid(format!(
+            "the repository {} is itself inside {above}, and a repository is made inside another one level deep only: make it inside {above}",
+            row.name
+        )));
+    }
+    if row.confidential {
+        return Err(StoreError::Confidential(name.to_string()));
+    }
+    if !store.root.join(&row.folder).is_dir() {
+        return Err(StoreError::Invalid(format!("the repository {} is not on this machine", row.name)));
+    }
+    Ok(Some(row.clone()))
+}
+
+pub(crate) fn drawer(
+    store: &mut Store,
+    name: &str,
+    about: &str,
+    apart: bool,
+    inside: Option<&str>,
+) -> Result<Drawn, StoreError> {
     let name = filing::one_line(name);
     let about = filing::one_line(about);
     if name.is_empty() || about.is_empty() {
@@ -332,10 +422,13 @@ pub(crate) fn drawer(store: &mut Store, name: &str, about: &str, apart: bool) ->
             "{CONFIDENTIAL} is the name of the folder's confidential part, never a repository's: choose another name"
         )));
     }
+    if let Some(parent) = parent_of(store, inside)? {
+        return drawer_inside(store, &parent, &name, &about, apart);
+    }
     if let Some(there) = taken_name(store, &name) {
         return Err(StoreError::Invalid(format!("the name {name} is taken: the repository {there} is there")));
     }
-    let folder = free_folder(store, &name);
+    let folder = free_folder(store, &name, None);
     let prefix = free_prefix(store, &name)?;
     let config_path = store.root.join(CONFIG_FILE);
     let before = match fs::read_to_string(&config_path) {
@@ -367,7 +460,78 @@ pub(crate) fn drawer(store: &mut Store, name: &str, about: &str, apart: bool) ->
             return Err(e);
         }
     };
-    Ok(Drawn { name, folder, prefix, apart, commit })
+    let history = home.map(|h| h.name);
+    Ok(Drawn { name, folder, prefix, apart, commit, inside: None, history })
+}
+
+/// A drawer made inside `parent`: its folder there, its counter, its line in `parent`'s own
+/// `config.yaml` (the file made when absent), one commit of `parent`'s history (its own, else
+/// the root's); nothing written in the root's settings.
+fn drawer_inside(store: &mut Store, parent: &RepoRow, name: &str, about: &str, apart: bool) -> Result<Drawn, StoreError> {
+    let within = parent.name.trim().to_string();
+    if name.contains('/') {
+        return Err(StoreError::Invalid(format!(
+            "a repository inside {within} is named with one word or a few, without /: choose another name"
+        )));
+    }
+    if let Some(there) = taken_inside(store, parent, name) {
+        return Err(StoreError::Invalid(format!("the name {name} is taken: the repository {there} is there")));
+    }
+    let kept_apart = store.repos().iter().any(|r| r.name == parent.name && r.confidential);
+    if apart && !kept_apart {
+        return Err(StoreError::Invalid(format!(
+            "a repository inside {within} follows it, and {within} is not kept apart: make it without in to keep it apart, or inside {within} without apart"
+        )));
+    }
+    let folder = free_folder(store, name, Some(&parent.folder));
+    let prefix = free_prefix(store, name)?;
+    let config_rel = format!("{}/{CONFIG_FILE}", parent.folder);
+    let config_path = store.root.join(&config_rel);
+    let before = match fs::read_to_string(&config_path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(io_error(&config_path, e)),
+    };
+    let fields = vec![
+        ("name", scalar(name)),
+        ("folder", scalar(&folder)),
+        ("prefix", prefix.clone()),
+        ("about", quoted(about)),
+    ];
+    let after = add_row(&before, None, &fields)
+        .map_err(|why| StoreError::Invalid(format!("{config_rel} is left as it was: {why}")))?;
+    let read: repos::InnerSettings = serde_yaml_ng::from_str(&after)
+        .map_err(|e| StoreError::Invalid(format!("{config_rel} is left as it was, the new line would not read: {e}")))?;
+    let row = read.repos.iter().find(|r| r.name.trim() == name && r.folder == folder);
+    if row.is_none_or(|r| r.prefix != prefix || r.about.as_deref() != Some(about)) {
+        return Err(StoreError::Invalid(format!("{config_rel} is left as it was: the new line would not read as written")));
+    }
+    let full_folder = format!("{}/{folder}", parent.folder);
+    let full_name = format!("{within}/{name}");
+    let counter = format!("{full_folder}/{IDS_FILE}");
+    let ids = format!("{{\n  \"{prefix}\": 0\n}}\n");
+    let home = filing::ready(store, &config_rel)?;
+    filing::refuse_dirty(home.as_ref(), &config_rel)?;
+    let in_history = home.as_ref().map_or(full_folder.clone(), |h| h.inner(&full_folder));
+    let subject = format!("{DRAWER_WORD}({in_history}): the repository {full_name} made, numbered {prefix}");
+    let changes = [(config_rel, Some(after)), (counter, Some(ids))];
+    let made = filing::write_and_commit(store, home.as_ref(), &changes, &subject);
+    let commit = match made {
+        Ok(commit) => commit,
+        Err(e) => {
+            remove_if_empty(&store.root.join(&full_folder));
+            return Err(e);
+        }
+    };
+    Ok(Drawn {
+        name: full_name,
+        folder: full_folder,
+        prefix,
+        apart: kept_apart,
+        commit,
+        inside: Some(within),
+        history: home.map(|h| h.name),
+    })
 }
 
 // =============================================================================
@@ -475,7 +639,7 @@ pub(crate) fn move_to(store: &mut Store, ids: &[PieceId], repo: &str) -> Result<
             continue;
         }
         let apart = states.iter().any(|s| s.name == from_repo && s.confidential);
-        if apart {
+        if apart && !same_family(store, &from_repo, &name) {
             return Err(StoreError::Invalid(format!(
                 "{} is in the confidential repository {from_repo}, and Lorisse never takes a piece out of a confidential repository",
                 entry.id
@@ -514,7 +678,7 @@ pub(crate) fn move_to(store: &mut Store, ids: &[PieceId], repo: &str) -> Result<
         going.push(Going { id: entry.id.clone(), from, to, text, files });
     }
     if going.is_empty() {
-        return Ok(Moved { ids: Vec::new(), already, repo: name, commit: None });
+        return Ok(Moved { ids: Vec::new(), already, repo: name, commit: None, history: None });
     }
     // A number stays counted where it was given: the counter of its numbering keeps it when the
     // file, in its new place, would no longer count it.
@@ -560,7 +724,22 @@ pub(crate) fn move_to(store: &mut Store, ids: &[PieceId], repo: &str) -> Result<
     let named: Vec<String> = going.iter().map(|g| g.id.padded(store.config.id_width)).collect();
     let subject = format!("{}({}): to {name}", Kind::Move, named.join(", "));
     let commit = move_and_commit(store, home.as_ref(), &going, &texts, &paths, &subject)?;
-    Ok(Moved { ids: going.into_iter().map(|g| g.id).collect(), already, repo: name, commit })
+    let history = home.map(|h| h.name);
+    Ok(Moved { ids: going.into_iter().map(|g| g.id).collect(), already, repo: name, commit, history })
+}
+
+/// The repository a repository belongs to: the one it is inside, else itself; by name.
+fn family_of(store: &Store, name: &str) -> String {
+    let row = store.config.repos.iter().find(|r| r.name.trim().eq_ignore_ascii_case(name.trim()));
+    let parent = row.and_then(|r| r.parent.as_deref());
+    let above = parent.and_then(|f| store.config.repos.iter().find(|r| r.folder == f));
+    above.map_or_else(|| name.trim().to_string(), |r| r.name.trim().to_string())
+}
+
+/// Whether two repositories are one and the same once each is taken to the one it is inside: a
+/// move between them never leaves a confidential repository.
+fn same_family(store: &Store, a: &str, b: &str) -> bool {
+    family_of(store, a).eq_ignore_ascii_case(&family_of(store, b))
 }
 
 /// The one repository whose history holds every path, once nothing blocks a write; `None` when

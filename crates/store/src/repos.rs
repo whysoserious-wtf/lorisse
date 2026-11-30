@@ -68,6 +68,10 @@ pub struct RepoRow {
     /// One sentence on what the repository is for, in the person's words; absent by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
+    /// The folder of the repository whose own `config.yaml` lists this row; `None` for a row of
+    /// the root's. Never read from or written to a file: set when the store reads that file.
+    #[serde(skip)]
+    pub parent: Option<String>,
 }
 
 /// A row as this machine sees it.
@@ -95,6 +99,8 @@ pub struct RepoState {
     pub present: bool,
     /// Its folder holds a git repository of its own.
     pub git: bool,
+    /// The name of the repository it is inside, when its row is in that one's own settings.
+    pub parent: Option<String>,
 }
 
 // =============================================================================
@@ -111,15 +117,29 @@ pub(crate) fn row_at(config: &StoreConfig, first: &str) -> Option<RepoRow> {
     (first == CONFIDENTIAL).then(alias)
 }
 
+/// The row holding a relative path: a repository inside another when its two first segments
+/// are one's folder, else the row of the first segment.
+pub(crate) fn row_of(config: &StoreConfig, rel: &str) -> Option<RepoRow> {
+    let mut segments = rel.split('/');
+    let first = segments.next().unwrap_or("");
+    if let Some(second) = segments.next() {
+        let two = format!("{first}/{second}");
+        let inner = config.repos.iter().find(|r| r.parent.is_some() && r.folder == two);
+        if let Some(row) = inner {
+            return Some(row.clone());
+        }
+    }
+    row_at(config, first)
+}
+
 /// Whether a relative path lies in a confidential repository.
 pub(crate) fn is_confidential(rel: &str, config: &StoreConfig) -> bool {
-    let first = rel.split('/').next().unwrap_or("");
-    row_at(config, first).is_some_and(|r| r.confidential)
+    row_of(config, rel).is_some_and(|r| r.confidential)
 }
 
 /// The folder a new confidential piece goes to: the first confidential row's, else the alias.
 pub(crate) fn confidential_home(config: &StoreConfig) -> &str {
-    let listed = config.repos.iter().filter(|r| r.folder != ROOT_FOLDER);
+    let listed = config.repos.iter().filter(|r| r.folder != ROOT_FOLDER && r.parent.is_none());
     let mut rows = listed.filter(|r| r.confidential);
     rows.next().map_or(CONFIDENTIAL, |r| r.folder.as_str())
 }
@@ -138,6 +158,7 @@ fn alias() -> RepoRow {
         providers: Vec::new(),
         prefix: None,
         about: None,
+        parent: None,
     }
 }
 
@@ -189,8 +210,8 @@ pub(crate) fn numbering_of(
     if let Some(own) = rows.iter().find(|(_, p)| Some(*p) == prefix) {
         return Some(own.1.to_string());
     }
-    let first = rel.split('/').next().unwrap_or("");
-    prefix_at(config, first).map(str::to_string)
+    let row = row_of(config, rel)?;
+    prefix_at(config, &row.folder).map(str::to_string)
 }
 
 /// Whether `row` is the alias, not a listed row.
@@ -244,11 +265,16 @@ pub(crate) fn states(store: &Store) -> Vec<RepoState> {
         rows.push(alias());
     }
     let this = machine().to_lowercase();
+    let parent_name = |folder: &Option<String>| {
+        let folder = folder.as_deref()?;
+        config.repos.iter().find(|r| r.folder == folder).map(|r| r.name.clone())
+    };
     rows.into_iter()
         .map(|row| {
             let dir = store.root.join(&row.folder);
             let open = store.opened.contains(&row.name);
             RepoState {
+                parent: parent_name(&row.parent),
                 open,
                 here: row.machines.is_empty()
                     || row.machines.iter().any(|m| m.to_lowercase() == this),
@@ -351,6 +377,144 @@ fn check_folder(row: &RepoRow, config: &StoreConfig) -> Result<(), String> {
         )),
         _ => Ok(()),
     }
+}
+
+/// One row of a repository's own `config.yaml`: a repository inside it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InnerRow {
+    /// Its name inside its repository; said `<that repository>/<name>`.
+    pub(crate) name: String,
+    /// One folder name inside its repository.
+    pub(crate) folder: String,
+    /// The letters its pieces are numbered with, counted in its own `ids.json`.
+    pub(crate) prefix: String,
+    /// One sentence on what it is for.
+    #[serde(default)]
+    pub(crate) about: Option<String>,
+}
+
+/// A repository's own `config.yaml`: one key, `repos:`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct InnerSettings {
+    /// The repositories inside it.
+    pub(crate) repos: Vec<InnerRow>,
+}
+
+/// A repository's own `config.yaml` read from its folder; `None` when it is absent or empty.
+pub(crate) fn read_inner(dir: &Path) -> Result<Option<InnerSettings>, String> {
+    let path = dir.join(crate::config::CONFIG_FILE);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    serde_yaml_ng::from_str(&text).map(Some).map_err(|e| e.to_string())
+}
+
+/// The rows of each present repository's own `config.yaml`, each added after its repository:
+/// named `<repository>/<name>`, its folder inside, its own prefix, the rest its repository's.
+///
+/// # Errors
+/// [`StoreError::Config`] naming the file: an unknown key, a bad row, a prefix taken in the
+/// memory, or a third level.
+pub(crate) fn load_inner(root: &Path, config: &mut StoreConfig) -> Result<(), crate::StoreError> {
+    let mut taken: Vec<String> = config.repos.iter().filter_map(|r| r.prefix.clone()).collect();
+    let mut rows: Vec<RepoRow> = Vec::new();
+    for row in &config.repos {
+        rows.push(row.clone());
+        let listed = row.folder != ROOT_FOLDER && row.parent.is_none();
+        let dir = root.join(&row.folder);
+        if !listed || !dir.is_dir() {
+            continue;
+        }
+        let file = format!("{}/{}", row.folder, crate::config::CONFIG_FILE);
+        let said = |e: String| crate::StoreError::Config(format!("{file}: {e}"));
+        let Some(settings) = read_inner(&dir).map_err(said)? else {
+            continue;
+        };
+        let inner = inner_rows(row, &settings.repos, &mut taken, config).map_err(said)?;
+        for child in &inner {
+            let deeper = root.join(&child.folder);
+            let below = read_inner(&deeper).map_err(|e| {
+                crate::StoreError::Config(format!("{}/{}: {e}", child.folder, crate::config::CONFIG_FILE))
+            })?;
+            if below.is_some_and(|s| !s.repos.is_empty()) {
+                return Err(crate::StoreError::Config(format!(
+                    "{}/{}: {} is inside {}, and a repository inside it is refused: one level only",
+                    child.folder,
+                    crate::config::CONFIG_FILE,
+                    child.name,
+                    row.name
+                )));
+            }
+        }
+        rows.extend(inner);
+    }
+    config.repos = rows;
+    Ok(())
+}
+
+/// The rows of `parent`'s own settings checked and made rows of the memory.
+fn inner_rows(
+    parent: &RepoRow,
+    listed: &[InnerRow],
+    taken: &mut Vec<String>,
+    config: &StoreConfig,
+) -> Result<Vec<RepoRow>, String> {
+    let mut out: Vec<RepoRow> = Vec::new();
+    for (i, row) in listed.iter().enumerate() {
+        let name = row.name.trim();
+        if name.is_empty() {
+            return Err("repos: a row without a name".into());
+        }
+        if name.contains('/') {
+            return Err(format!("repos: {name}: a name inside a repository is one name, without /"));
+        }
+        let earlier = &listed[..i];
+        if earlier.iter().any(|r| r.name.trim().eq_ignore_ascii_case(name)) {
+            return Err(format!("repos: the name {name} twice"));
+        }
+        let folder = row.folder.as_str();
+        let plain = !folder.is_empty() && !folder.starts_with('.') && !folder.contains(['/', '\\']);
+        let used = [config.inbox.as_str(), config.archive.as_str(), CONFIDENTIAL].contains(&folder)
+            || config.layer_of(folder).is_some();
+        if !plain {
+            return Err(format!("repos: {name}: the folder must be one name inside {}", parent.name));
+        }
+        if used {
+            return Err(format!("repos: {name}: {folder} is a folder the path rule uses"));
+        }
+        if earlier.iter().any(|r| r.folder == folder) {
+            return Err(format!("repos: the folder {folder} twice"));
+        }
+        let prefix = row.prefix.as_str();
+        let letters = !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_uppercase());
+        let layer = Layer::ALL.iter().any(|l| l.prefix() == Some(prefix));
+        if !letters {
+            return Err(format!("repos: {name}: the prefix {prefix:?} must be upper-case letters"));
+        }
+        if layer {
+            return Err(format!("repos: {name}: the prefix {prefix} is a layer's"));
+        }
+        if taken.iter().any(|p| p == prefix) {
+            return Err(format!("repos: {name}: the prefix {prefix} is taken in the memory"));
+        }
+        taken.push(prefix.to_string());
+        out.push(RepoRow {
+            name: format!("{}/{name}", parent.name.trim()),
+            folder: format!("{}/{folder}", parent.folder),
+            prefix: Some(prefix.to_string()),
+            about: row.about.clone(),
+            parent: Some(parent.folder.clone()),
+            ..parent.clone()
+        });
+    }
+    Ok(out)
 }
 
 /// A repository the store's git calls run in, with the identity of its own commits.
@@ -476,7 +640,7 @@ pub(crate) fn ignore_rows(store: &Store) {
         .config
         .repos
         .iter()
-        .filter(|r| r.folder != ROOT_FOLDER);
+        .filter(|r| r.folder != ROOT_FOLDER && r.parent.is_none());
     for row in rows {
         let _ = ignore_one(store, &root, row);
     }

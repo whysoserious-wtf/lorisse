@@ -24,7 +24,7 @@ enum Asked {
     Change(String, Revision),
     Retire(String, String, Option<String>),
     Journal(String, Option<String>, Option<String>),
-    Drawer(String, String, bool),
+    Drawer(String, String, bool, Option<String>),
     Move(Vec<String>, String),
     Rule(String, Vec<String>, String),
     Undo(Option<String>),
@@ -72,7 +72,7 @@ fn written(memory: &mut Memory, root: &Path, asked: Asked) -> Answer {
         Asked::Change(piece, revision) => keeping::change(memory, &piece, &revision),
         Asked::Retire(piece, reason, by) => keeping::retire(memory, &piece, &reason, by.as_deref()),
         Asked::Journal(text, day, repo) => keeping::journal(memory, &text, day.as_deref(), repo.as_deref()),
-        Asked::Drawer(name, about, apart) => drawers::drawer(memory, &name, &about, apart),
+        Asked::Drawer(name, about, apart, inside) => drawers::drawer(memory, &name, &about, apart, inside.as_deref()),
         Asked::Move(pieces, repo) => drawers::move_to(memory, &pieces, &repo),
         Asked::Rule(service, tools, list) => opening::rule(memory, root, &service, &tools, &list),
         Asked::Undo(_) if !memory.store.is_git() => Answer::ok(writing::NO_UNDO.to_string()),
@@ -108,7 +108,7 @@ pub fn expected(tool: &str) -> &'static str {
             "journal needs \"text\": what happened or was decided, as a text; \"day\", if given, as YYYY-MM-DD, and \"repository\", if given, as a text."
         }
         "drawer" => {
-            "drawer needs \"name\": the repository's name, and \"about\": one sentence on what it is for, each as a text; \"apart\", if given, as true or false."
+            "drawer needs \"name\": the repository's name, and \"about\": one sentence on what it is for, each as a text; \"apart\", if given, as true or false; \"in\", if given, the repository to make it inside, by name, as a text."
         }
         "move" => {
             "move needs \"pieces\": the numbers of the memories to move, such as M-0002, as a list of texts, and \"repository\": the repository to put them in, by name, as a text."
@@ -216,7 +216,12 @@ fn read_args(tool: &str, args: Option<&Json>) -> Option<Asked> {
             text_arg(args, "day").ok()?.map(str::to_string),
             text_arg(args, "repository").ok()?.map(str::to_string),
         )),
-        "drawer" => Some(Asked::Drawer(needed(args, "name")?, needed(args, "about")?, flag_arg(args, "apart").ok()?)),
+        "drawer" => Some(Asked::Drawer(
+            needed(args, "name")?,
+            needed(args, "about")?,
+            flag_arg(args, "apart").ok()?,
+            text_arg(args, "in").ok()?.map(str::to_string),
+        )),
         "move" => {
             let mut pieces = list_arg(args, "pieces").ok()?;
             if pieces.is_empty() {

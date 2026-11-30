@@ -56,7 +56,7 @@ For the gate, which checks that each promise of the contract has one row here, a
 
 | Clause | What is checked | Automated | By hand |
 |---|---|---|---|
-| C-4.1 | arrived, left, nothing new, no remote; and a repository that keeps its own history, synced with its own remote | 5 checks · writes | H-2 |
+| C-4.1 | arrived, left, nothing new, no remote; a repository that keeps its own history, synced with its own remote; a drawer made inside it, leaving and arriving with it, its row with it | 6 checks · writes | H-2 |
 | C-4.2 | the number, a link rewritten, an attached file's folder | 3 checks · writes | H-3 |
 | C-4.3 | new pieces on both sides in one merge by Lorisse that undo never takes back, the counters, the journal's day | 3 checks · writes | — |
 | C-4.4 | the same piece named; the folder byte for byte as before, nothing sent | 2 checks · writes | H-4 |

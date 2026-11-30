@@ -347,11 +347,12 @@ fn tool_list() -> Vec<Json> {
         ),
         card(
             "drawer",
-            "Makes a new repository in the person's memory folder (a drawer, when you speak to the person) for a subject that has none: its folder, a numbering of its own, and its line in the folder's settings with one sentence on what it is for, as one commit that undo takes back while nothing is filed in it; apart makes it confidential and open to Claude, for what must never mix with the rest. Use it by yourself once plop was called in this conversation, when a subject keeps coming and has no repository of its own, then file in it; before that, only when the person asks. Say what you made in one line; never ask the person where a thing goes.",
+            "Makes a new repository in the person's memory folder (a drawer, when you speak to the person) for a subject that has none: its folder, a numbering of its own, and its line in the folder's settings with one sentence on what it is for, as one commit that undo takes back while nothing is filed in it; apart makes it confidential and open to Claude, for what must never mix with the rest. With in: to make it inside a repository kept apart, such as a work memory, name that repository. Use it by yourself once plop was called in this conversation, when a subject keeps coming and has no repository of its own, then file in it; before that, only when the person asks. Say what you made in one line; never ask the person where a thing goes.",
             &[
                 Arg("name", Of::Text, "the repository's name, short, such as garden work; not one already there", true),
                 Arg("about", Of::Text, "one sentence on what it is for, so that each memory is filed where its subject lives", true),
                 Arg("apart", Of::Flag, "true to keep it apart: confidential and open to Claude, for what must never mix with the rest", false),
+                Arg("in", Of::Text, "the repository to make it inside, by name, such as a work memory kept apart; it is then named <that repository>/<its name>; at the root of the memory folder when left out", false),
             ],
             Does::WritesOnce,
         ),

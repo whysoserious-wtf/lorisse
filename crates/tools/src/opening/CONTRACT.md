@@ -46,7 +46,7 @@ We want a memory that stays right as life changes: what was wrong is corrected, 
 
 We want a person to talk and Lorisse to sort: the house, the work, a client, a project each in its own repository, which Lorisse calls a drawer when it speaks, made without the person having to know what a repository is, and never a trap: what was put in the wrong one is moved.
 
-- **C-6.1** `plop` says each repository with what it is for, so that a memory is filed where its subject lives.
+- **C-6.1** `plop` says each repository with what it is for, so that a memory is filed where its subject lives, a repository inside another said under it.
 - **C-6.2** The rules `plop` gives say when: a subject that keeps coming and has no repository of its own gets one, said in one line; a piece found in the wrong one is moved; the person is never asked to choose where a thing goes.
 
 ## 7. Behaviour

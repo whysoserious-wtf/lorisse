@@ -50,7 +50,8 @@ pub struct StoreConfig {
     pub id_width: usize,
     /// A new person's two body headings: what I know, how I handle.
     pub person_sections: [String; 2],
-    /// The repositories under the data folder; empty = the root alone.
+    /// The repositories under the data folder; empty = the root alone. After [`StoreConfig::load`],
+    /// also each repository listed in a repository's own `config.yaml`, right after it.
     pub repos: Vec<RepoRow>,
     /// The largest file `attach` copies in, in MB.
     pub attach_limit_mb: u64,
@@ -62,12 +63,15 @@ pub struct StoreConfig {
 pub const ATTACH_LIMIT_MB: u64 = 20;
 
 impl StoreConfig {
-    /// Read `config.yaml` under `root`; the defaults when there is none.
+    /// Read `config.yaml` under `root`, the defaults when there is none; then the own
+    /// `config.yaml` of each repository on this machine, its rows added after it.
     ///
     /// # Errors
-    /// [`StoreError::Config`] naming an unknown key or a bad value; [`StoreError::Io`].
+    /// [`StoreError::Config`] naming an unknown key or a bad value, and the file; [`StoreError::Io`].
     pub fn load(root: &Path) -> Result<StoreConfig, StoreError> {
-        load_file(&root.join(CONFIG_FILE))
+        let mut config = load_file(&root.join(CONFIG_FILE))?;
+        repos::load_inner(root, &mut config)?;
+        Ok(config)
     }
 
     /// The layer a folder name holds, if the map names it.

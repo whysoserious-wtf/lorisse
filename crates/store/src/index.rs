@@ -338,18 +338,17 @@ pub(crate) fn proposal_part(stem: &str) -> Option<(PieceId, u32)> {
 
 /// Whether `rel` is a `.md` file directly in the archive folder of the root or of a repository.
 fn is_archive_file(rel: &str, config: &StoreConfig) -> bool {
-    let rest = match rel.split_once('/') {
-        Some((first, rest)) if repos::row_at(config, first).is_some() => rest,
-        _ => rel,
-    };
+    let held = repos::row_of(config, rel).and_then(|row| rel.strip_prefix(&format!("{}/", row.folder)));
+    let rest = held.unwrap_or(rel);
     match rest.split_once('/') {
         Some((dir, file)) => dir == config.archive && !file.contains('/') && file.ends_with(MD),
         None => false,
     }
 }
 
-/// The relative paths of every file at most five segments deep, dot folders skipped; a link
-/// at the root to a folder (a repository's junction) is walked as that folder.
+/// The relative paths of every file at most six segments deep (a repository inside another
+/// adds one), dot folders skipped; a link at the root to a folder (a repository's junction) is
+/// walked as that folder.
 fn walk(dir: &Path, rel: &str, depth: usize, out: &mut Vec<String>) -> Result<(), StoreError> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -369,7 +368,7 @@ fn walk(dir: &Path, rel: &str, depth: usize, out: &mut Vec<String>) -> Result<()
         };
         let kind = entry.file_type().map_err(|e| io_error(&entry.path(), e))?;
         let linked = depth == 0 && kind.is_symlink() && entry.path().is_dir();
-        if (kind.is_dir() || linked) && depth < 4 {
+        if (kind.is_dir() || linked) && depth < 5 {
             walk(&entry.path(), &child, depth + 1, out)?;
         } else if kind.is_file() {
             out.push(child);

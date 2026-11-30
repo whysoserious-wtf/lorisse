@@ -40,7 +40,7 @@ For the gate, which checks that each promise of the contract has one row here, a
 | C-4.7 | a repository's own intro given after the person's; none for one not on this machine or not open to Claude | 2 checks · output | — |
 | C-4.8 | the line on sync: no remote, changes not sent, automatic; with sync automatic, nothing said when nothing arrived, one sentence for a remote not reached | 2 checks · output | `sync` H-1, H-2 |
 | C-5.1 | the two rules among those `plop` gives | 1 check · output | — |
-| C-6.1 | each repository said with what it is for by `plop` | 1 check · output | `drawers` H-1 |
+| C-6.1 | each repository said with what it is for by `plop`; two inside another said under it, the counts with what they hold | 2 checks · output | `drawers` H-1 |
 | C-6.2 | the three rules among those `plop` gives | 1 check · output | — |
 
 ## Run log

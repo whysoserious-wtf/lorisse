@@ -37,6 +37,7 @@ We want a part the person marked confidential to stay out of every answer, not o
 
 - **C-5.1** An opening without the confidential right does not see a confidential piece: it is not read, not listed, not found by a search and not counted.
 - **C-5.2** An opening made for a named model provider sees a confidential repository whose row names that provider, and reads and writes it as any other; its state still says it is confidential. Every other confidential part stays as C-5.1 says.
+- **C-5.3** A repository may list repositories of its own in a `config.yaml` at its root. They read as repositories of the memory, each named after it, numbered apart, committed in its history, and they follow it in everything: kept apart, open, present or not on this machine.
 
 ## 6. An opening for reading
 

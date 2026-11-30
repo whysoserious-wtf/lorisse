@@ -2,7 +2,8 @@
 //!
 //! The path rule: `[<repo folder>/] [<slice>/] <layer folder>/
 //! [archive/] <stem>.md`, plus `inbox/<stem>.md` and `[<repo folder>/]archive/<stem>.md` (layer
-//! from the id prefix; a row with its own prefix archives under the layer folder). The first segment is looked up in `repos:`; a row's flag makes its pieces
+//! from the id prefix; a row with its own prefix archives under the layer folder). The first segment is looked up in `repos:`, the first two first
+//! when they are the folder of a repository inside another; a row's flag makes its pieces
 //! confidential. A field in the file never changes a place. Flow: path → `Place::of` → `Entry`.
 
 use crate::config::StoreConfig;
@@ -44,9 +45,16 @@ impl Place {
         if stem.is_empty() || segments.iter().any(|s| s.starts_with('.')) {
             return None;
         }
-        let row = dirs
-            .split_first()
-            .and_then(|(first, rest)| repos::row_at(config, first).map(|row| (row, rest)));
+        let inner = match dirs {
+            [first, second, rest @ ..] => repos::row_at(config, &format!("{first}/{second}"))
+                .filter(|row| row.parent.is_some())
+                .map(|row| (row, rest)),
+            _ => None,
+        };
+        let row = inner.or_else(|| {
+            dirs.split_first()
+                .and_then(|(first, rest)| repos::row_at(config, first).map(|row| (row, rest)))
+        });
         match row {
             Some((row, rest)) => place_in(rest, stem, Some(row.folder), row.confidential, config),
             None => place_in(dirs, stem, None, false, config),

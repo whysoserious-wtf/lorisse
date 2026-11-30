@@ -22,6 +22,13 @@ The moves of the root's `VALIDATION.md`, under its own "Before you start": the g
   2. Type "The boiler has nothing to do with the house: put it with the garden work".
      - See: Lorisse says which memory moved, with the same number as before.
 
+- [ ] **H-2** A drawer for the office's own subject is made inside the office, and travels with it.
+  It proves C-4.4 and C-4.5: what belongs to a memory kept apart, such as a work memory, stays in it, and a `dev` there is never mixed with one elsewhere.
+  1. Type "plop", then "At the office, the development work needs a drawer of its own: the build server was ordered on Monday".
+     - See: Lorisse says it made office/dev inside office, kept apart with it, and filed the build server as D-0001 [office/dev].
+  2. Open `target/walk-sample/office/config.yaml` as text.
+     - See: one line under `repos:`, `- { name: dev, folder: dev, prefix: D, about: "..." }`, with the sentence Lorisse wrote.
+
 ## For the gate: one row a promise
 
 For the gate, which checks that each promise of the contract has one row here, and for the assistant; nothing here is yours to read.
@@ -31,6 +38,8 @@ For the gate, which checks that each promise of the contract has one row here, a
 | C-4.1 | a repository made: its folder, its numbering, its line in the settings with the lines there left as they were; one commit and its undo; a memory filed in it at once | 3 checks · writes | H-1 |
 | C-4.2 | a memory moved, several at once: the number, the text, the links and the files kept, a link to it still followed; one commit and its undo | 3 checks · writes | H-1 |
 | C-4.3 | a repository made confidential and open to Claude, read and written; a move out of a confidential one refused | 2 checks · writes | — |
+| C-4.4 | the folder, the counter and the line made inside the repository, nothing in the root's settings; one commit in that repository's history and its undo; the name with the repository it is inside in a filing's line; a filing numbered from its own counter | 4 checks · writes | H-2 |
+| C-4.5 | confidential and open to Claude as its repository is; not on this machine with it; a move between it and its repository, or two inside the same one, one commit there; a move out refused | 4 checks · writes | H-2 |
 
 ## Run log
 
