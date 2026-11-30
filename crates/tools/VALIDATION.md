@@ -42,7 +42,7 @@ For the gate, which checks that each promise of the contract has one row here, a
 
 | Clause | What is checked | Automated | By hand |
 |---|---|---|---|
-| C-4.1 | no connection, no other program | 1 check · the program's dependencies | — |
+| C-4.1 | no connection, no other program than git, started only through the store | 1 check · the program's dependencies and sources | — |
 | C-4.2 | each tool's declaration: reads only, or writes | 1 check · output | — |
 | C-5.1 | the confidential piece, by every tool | 4 checks · output | H-2 |
 | C-5.2 | the first line of an answer that carries a text | 2 checks · output | H-1 |

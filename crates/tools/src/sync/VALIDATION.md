@@ -13,8 +13,8 @@ This part is validated two ways:
 
 1. In a terminal at the repository root, run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1`.
    - See: its last line, `green`.
-2. Make the two copies and their remote: `target/walk-sync/here`, `target/walk-sync/there`, `target/walk-sync/remote.git`.
-   - Waits on: the script that makes them, `scripts/walk_sync.ps1`, not written yet.
+2. In the terminal, run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/walk_sync.ps1`.
+   - See: its last line, `sample ready: target/walk-sync`.
 3. Open `target/walk-sync/here` in one VS Code window and `target/walk-sync/there` in another, each with the Claude panel.
    - See: two windows, each on its own copy.
 

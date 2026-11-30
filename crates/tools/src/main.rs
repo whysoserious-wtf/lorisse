@@ -1,9 +1,9 @@
-//! Lorisse's plugin program: an MCP server over stdio, one JSON-RPC message a line, with five
-//! reading tools (`where`, `plop`, `search`, `read`, `links`), thirteen writing tools
-//! (`remember`, `note`, `link`, `attach`, `undo`, `start`, `import`, `change`, `retire`,
-//! `journal`, `drawer`, `move`, `rule`), each at most one commit by Lorisse through the store,
-//! and `sync`, the memory in step with the person's own remotes.
-//! Each tool is declared read-only or writing.
+//! Lorisse's plugin program: an MCP server over stdio, one JSON-RPC message a line, with four
+//! reading tools (`where`, `search`, `read`, `links`), thirteen writing tools (`remember`,
+//! `note`, `link`, `attach`, `undo`, `start`, `import`, `change`, `retire`, `journal`, `drawer`,
+//! `move`, `rule`), each at most one commit by Lorisse through the store, and two that reach the
+//! person's own remotes: `sync`, and `plop`, which syncs first when sync is automatic.
+//! Each tool is declared read-only, writing, or reaching a remote.
 //! Started with the word `guard`, it is the plugin's guard instead: one tool call judged.
 //! Each subject is a folder of its own; what they share is `shared`.
 
@@ -233,7 +233,7 @@ fn tool_list() -> Vec<Json> {
             "plop",
             "Starts Lorisse: gives the person's own intro (how Lorisse works for them), then the state of their memory: the folder, its repositories, the counts, the memories filed last, the services their rules already rule, then the rules of keeping. Use it when the person says \"Lorisse\" or \"plop\", alone or to start a conversation, and follow the intro it gives.",
             &[],
-            Does::Reads,
+            Does::Reaches,
         ),
         card(
             "search",

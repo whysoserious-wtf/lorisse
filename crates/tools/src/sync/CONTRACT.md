@@ -48,7 +48,7 @@ We want a person with their memory on two machines to never run git and never ch
 ## 6. Wanted, not promised yet
 
 - A piece changed on both machines in places that do not touch, brought together line by line.
-- A link to a piece given a new number followed in the pieces of the other repositories too, not only in its own.
+- The links to a renumbered piece from a piece of another repository that keeps its own history are not rewritten yet.
 
 ## 7. Non-goals
 

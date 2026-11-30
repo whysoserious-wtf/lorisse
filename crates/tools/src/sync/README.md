@@ -55,4 +55,4 @@ The choices of this build, for whoever works on the code. The contract does not 
 - The commits of a sync carry `job: sync`: `sync(<new>): numbered anew, …` and `sync: in step with <remote>/<branch>, from <id>`. Undo refuses them. The setting's commit is `sync: automatic, on the person's word`, `job: plugin`, which undo takes back.
 - `plop` knows whether a repository has a remote by reading its `.git/config`, with no program started; it counts the changes not sent against the remote's branch as last fetched.
 - Links to a twin are rewritten in the pieces of its own repository only.
-- `plop` stays declared read-only, though with sync automatic it may merge.
+- `plop` is declared as `sync` is: not read-only, not destructive, open world; with sync automatic it may merge.

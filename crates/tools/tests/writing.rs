@@ -46,9 +46,10 @@ fn tools_c_4_2_the_reading_tools_are_declared_read_only_and_the_writing_tools_as
     let hint = |tool: &Json, key: &str| tool.get("annotations").and_then(|a| a.get(key)).cloned();
     for tool in tools {
         let name = tool.get("name").and_then(Json::as_str).unwrap();
-        let reads = ["where", "plop", "search", "read", "links"].contains(&name);
+        let reads = ["where", "search", "read", "links"].contains(&name);
         assert_eq!(hint(tool, "readOnlyHint"), Some(Json::Bool(reads)), "{name}");
-        assert_eq!(hint(tool, "openWorldHint"), Some(Json::Bool(name == "sync")), "{name}: only sync reaches beyond the folder, to the person's own remote");
+        let reaches = ["plop", "sync"].contains(&name);
+        assert_eq!(hint(tool, "openWorldHint"), Some(Json::Bool(reaches)), "{name}: only plop and sync reach the person's own remote");
         if !reads {
             assert_eq!(hint(tool, "destructiveHint"), Some(Json::Bool(false)), "{name}");
             let once = ["link", "start", "change", "retire", "drawer", "move", "rule"].contains(&name);
