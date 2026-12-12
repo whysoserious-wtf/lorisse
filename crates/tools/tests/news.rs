@@ -56,13 +56,13 @@ fn parsed(text: &str) -> (u32, u32, u32) {
 
 // ---------------------------------------------------------------------------------------------
 // opening C-7.1 said after a new version, not said twice, not said to a new person, a machine
-// from before told 0.9.0 and 0.10.0 once (4 checks)
+// from before told the three newest versions once, the site's page for the others (4 checks)
 // ---------------------------------------------------------------------------------------------
 
 #[test]
 fn opening_c_7_1_the_first_plop_after_a_new_version_says_what_is_new_since_the_last_one() {
     let home = Temp::empty("news_home_new");
-    home.write(KEPT, "0.10.0\n");
+    home.write(KEPT, "0.11.0\n");
     let copy = Temp::sample("news_new");
     let got = plop_with(home.path(), copy.path());
     let news = news_of(&got).unwrap_or_else(|| panic!("{got}"));
@@ -126,10 +126,10 @@ fn opening_c_7_1_a_machine_from_before_is_told_the_versions_after_0_8_0_once() {
     let first = ask(&[(HOME, &home_text)], Some(elsewhere.path()), &[("plop", "{}")]).remove(0);
     let news = news_of(&first).unwrap_or_else(|| panic!("{first}"));
     let mut want: Vec<String> = vec![VERSION.to_string()];
-    want.extend(["0.10.0", "0.9.0"].iter().map(|v| v.to_string()).filter(|v| v != VERSION));
+    want.extend(["0.11.0", "0.10.0"].iter().map(|v| v.to_string()).filter(|v| v != VERSION));
     want.truncate(3);
     assert_eq!(versions_in(&news), want, "{news}");
-    assert!(!news.contains(PAGE_LINE), "nothing left out: {news}");
+    assert!(news.contains(PAGE_LINE), "more than three versions since: the site's page named: {news}");
     assert_eq!(kept(home.path()), VERSION);
     let second = ask(&[(HOME, &home_text)], Some(elsewhere.path()), &[("plop", "{}")]).remove(0);
     assert!(news_of(&second).is_none(), "{second}");
@@ -189,8 +189,10 @@ fn opening_c_7_3_with_what_is_new_said_and_no_yes_nothing_leaves_and_sync_stays_
     let home = Temp::empty("news_home_offer");
     let before = snapshot(&remote);
     let got = plop_with(home.path(), &here);
-    let news = news_of(&got).unwrap_or_else(|| panic!("{got}"));
-    let sync = news.lines().find(|l| l.starts_with("- 0.9.0: ")).unwrap_or_else(|| panic!("{news}"));
+    assert!(news_of(&got).is_some(), "{got}");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/opening/news.txt");
+    let entries = fs::read_to_string(file).unwrap();
+    let sync = entries.lines().find(|l| l.starts_with("0.9.0: ")).unwrap_or_else(|| panic!("{entries}"));
     assert!(sync.contains("Off until the person says yes (sync, auto: on)"), "{sync}");
     assert!(got.contains("\nSync: not automatic; nothing waits to be sent.\n"), "{got}");
     let config = fs::read_to_string(here.join("config.yaml")).unwrap();
@@ -229,8 +231,9 @@ fn behaviour_a_machine_whose_setting_names_its_memory_is_told_once_from_0_8_0() 
     let copy = Temp::sample("news_setting");
     let first = plop_with(home.path(), copy.path());
     let news = news_of(&first).unwrap_or_else(|| panic!("{first}"));
-    assert!(versions_in(&news).contains(&"0.9.0".to_string()), "{news}");
+    assert!(versions_in(&news).contains(&VERSION.to_string()), "{news}");
     assert!(!versions_in(&news).contains(&"0.8.0".to_string()), "{news}");
+    assert!(news.contains(PAGE_LINE), "the versions before the three said are on the site's page: {news}");
     assert_eq!(kept(home.path()), VERSION);
     let second = plop_with(home.path(), copy.path());
     assert!(news_of(&second).is_none(), "{second}");

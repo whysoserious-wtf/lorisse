@@ -1,5 +1,6 @@
 # What is new, one entry a version, newest first: "<version>: <one or two sentences>", in plain words for someone who does not code.
 # An ability that changes what leaves the machine, or what Lorisse does without being asked, says "off until the person says yes" and the tool that turns it on.
+0.12.0: Lorisse can also run in a session opened in the Claude app's cloud, from a phone for instance, when the memory is kept in a repository of the person's on GitHub. Nothing changes on this computer; it is new and still being tried.
 0.11.0: Lorisse says what is new at the first plop after an update, once; the list is on lorisse.ai.
 0.10.0: A memory kept apart, a work one for instance, can have drawers of its own; they stay with it and nothing of them is written in the rest of the memory.
 0.9.0: The memory can stay in step between several machines: what is filed on one arrives on the other, through the person's own remote. Off until the person says yes (sync, auto: on): offer it once, in plain words.
