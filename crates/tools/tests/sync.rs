@@ -373,6 +373,189 @@ fn sync_c_4_6_a_send_that_fails_never_fails_the_filing() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// sync C-4.8 a session on a branch of its own: what it files reaches the remote's main branch,
+// what the other machine filed arrives, a number given on both, the same piece, a refusal, the
+// main branch found without the clone's note, a remote with no main one, the automatic path
+// (10 checks)
+// ---------------------------------------------------------------------------------------------
+
+/// The session's own branch, as the Claude app's cloud makes one.
+const SESSION: &str = "claude/x";
+
+/// Two machines on a remote whose main branch is `main`, as a seed on `seed_branch` makes it;
+/// this one checked out on a session's own branch, the other on the remote's main one.
+fn session_on(tag: &str, seed_branch: &str) -> Two {
+    let seed = Temp::git_sample(&format!("{tag}_seed"));
+    run_git(seed.path(), &["branch", "-M", seed_branch]);
+    let two = Two::from_seed(tag, seed.path());
+    run_git(&two.here, &["checkout", "-q", "-b", SESSION]);
+    two
+}
+
+fn session(tag: &str) -> Two {
+    session_on(tag, "main")
+}
+
+/// A branch's tip on the bare remote; `None` when it has no such branch.
+fn remote_at(remote: &Path, branch: &str) -> Option<String> {
+    let out = run_git(remote, &["for-each-ref", "--format=%(objectname)", &format!("refs/heads/{branch}")]);
+    Some(out.trim().to_string()).filter(|id| !id.is_empty())
+}
+
+/// A hook in the bare remote that refuses every send to its `main`, as a protected branch does.
+fn protect_main(remote: &Path) {
+    let hook = remote.join("hooks").join("update");
+    fs::write(&hook, "#!/bin/sh\ntest \"$1\" != refs/heads/main\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+const REFUSED: &str = "The remote refused its main branch main, so what left went to the branch claude/x.";
+
+#[test]
+fn sync_c_4_8_what_a_session_s_branch_files_reaches_the_remote_s_main_branch_and_the_other_machine() {
+    let two = session("s_left");
+    two.here("remember", &memory_args("The fence", "Painted in May."));
+    let said = two.here("sync", "{}");
+    assert_eq!(said, "Synced with your own remotes, one line a repository:\n- home: nothing arrived, 1 piece left.");
+    assert_eq!(remote_at(&two.remote, "main"), Some(head(&two.here)), "sent to main");
+    assert_eq!(remote_at(&two.remote, SESSION), None, "not to the session's branch");
+    let came = two.there("sync", "{}");
+    assert!(came.ends_with("- home: 1 piece arrived (1 in home), nothing left."), "{came}");
+    assert!(two.read(&two.there, "memories/M-0007.md").contains("Painted in May."));
+}
+
+#[test]
+fn sync_c_4_8_what_the_other_machine_filed_on_main_arrives_on_a_session_s_branch() {
+    let two = session("s_arrived");
+    two.there("remember", &memory_args("The gutter", "Cleaned in October."));
+    two.there("sync", "{}");
+    let said = two.here("sync", "{}");
+    assert_eq!(said, "Synced with your own remotes, one line a repository:\n- home: 1 piece arrived (1 in home), nothing left.");
+    assert!(two.read(&two.here, "memories/M-0007.md").contains("Cleaned in October."));
+    assert_eq!(run_git(&two.here, &["symbolic-ref", "--short", "HEAD"]).trim(), SESSION, "still on its own branch");
+    assert_eq!(remote_at(&two.remote, "main"), Some(head(&two.here)));
+}
+
+#[test]
+fn sync_c_4_8_a_number_given_on_both_sides_across_the_two_branches_takes_the_next_free_one() {
+    let two = session("s_twin");
+    two.here("remember", &memory_args("The fence", "Painted in May."));
+    two.there("remember", &memory_args("The gutter", "Cleaned in October."));
+    two.there("sync", "{}");
+    let said = two.here("sync", "{}");
+    assert_eq!(
+        said,
+        "Synced with your own remotes, one line a repository:\n- home: 1 piece arrived (1 in home), 1 piece left. M-0007 here is now M-0008: the other machine had filed an M-0007."
+    );
+    assert_eq!(remote_at(&two.remote, "main"), Some(head(&two.here)), "the merge sent to main");
+    let subject = run_git(&two.here, &["log", "-1", "--format=%s"]);
+    assert!(subject.starts_with("sync: in step with origin/main, from "), "{subject}");
+    let back = two.there("sync", "{}");
+    assert!(back.ends_with("- home: 1 piece arrived (1 in home), nothing left."), "{back}");
+    assert!(two.read(&two.there, "memories/M-0008.md").contains("Painted in May."));
+}
+
+#[test]
+fn sync_c_4_8_the_same_piece_changed_on_both_sides_is_given_up_and_nothing_sent_to_either_branch() {
+    let two = session("s_same");
+    two.here("change", r#"{"piece":"M-0002","text":"Serviced in March, a new valve fitted."}"#);
+    two.there("change", r#"{"piece":"M-0002","text":"Serviced in March, nothing to repair."}"#);
+    two.there("sync", "{}");
+    let (mine, theirs) = (head(&two.here), remote_at(&two.remote, "main"));
+    let said = two.here("sync", "{}");
+    assert!(said.contains("not brought together, because both machines changed M-0002") && said.contains("nothing was sent"), "{said}");
+    assert_eq!(head(&two.here), mine);
+    assert_eq!(remote_at(&two.remote, "main"), theirs, "main as it was");
+    assert_eq!(remote_at(&two.remote, SESSION), None, "nothing sent to the session's branch");
+    assert!(two.read(&two.here, "memories/M-0002.md").contains("a new valve fitted"));
+}
+
+#[test]
+fn sync_c_4_8_a_remote_that_refuses_its_main_branch_gets_the_pieces_on_the_session_s_branch_and_it_is_said() {
+    let two = session("s_refused");
+    protect_main(&two.remote);
+    let before = remote_at(&two.remote, "main");
+    two.here("remember", &memory_args("The fence", "Painted in May."));
+    let said = two.here("sync", "{}");
+    assert_eq!(said, format!("Synced with your own remotes, one line a repository:\n- home: nothing arrived, 1 piece left. {REFUSED}"));
+    assert_eq!(remote_at(&two.remote, "main"), before, "main refused");
+    assert_eq!(remote_at(&two.remote, SESSION), Some(head(&two.here)), "the pieces on the session's branch");
+}
+
+#[test]
+fn sync_c_4_8_without_the_clone_s_note_the_remote_is_asked_for_its_main_branch() {
+    let two = session("s_asked");
+    run_git(&two.here, &["remote", "set-head", "origin", "-d"]);
+    two.here("remember", &memory_args("The fence", "Painted in May."));
+    let said = two.here("sync", "{}");
+    assert_eq!(said, "Synced with your own remotes, one line a repository:\n- home: nothing arrived, 1 piece left.");
+    assert_eq!(remote_at(&two.remote, "main"), Some(head(&two.here)));
+    assert_eq!(remote_at(&two.remote, SESSION), None);
+}
+
+#[test]
+fn sync_c_4_8_a_remote_that_names_no_branch_of_its_own_but_has_main_is_synced_with_main() {
+    let two = session("s_has_main");
+    run_git(&two.here, &["remote", "set-head", "origin", "-d"]);
+    run_git(&two.remote, &["symbolic-ref", "HEAD", "refs/heads/nothing"]);
+    two.there("remember", &memory_args("The gutter", "Cleaned in October."));
+    run_git(&two.there, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
+    let said = two.here("sync", "{}");
+    assert_eq!(said, "Synced with your own remotes, one line a repository:\n- home: 1 piece arrived (1 in home), nothing left.");
+    assert_eq!(remote_at(&two.remote, SESSION), None);
+}
+
+#[test]
+fn sync_c_4_8_a_remote_with_no_main_branch_and_none_named_syncs_with_the_session_s_branch_as_before() {
+    let two = session_on("s_neither", "trunk");
+    run_git(&two.here, &["remote", "set-head", "origin", "-d"]);
+    run_git(&two.remote, &["symbolic-ref", "HEAD", "refs/heads/nothing"]);
+    let trunk = remote_at(&two.remote, "trunk");
+    two.here("remember", &memory_args("The fence", "Painted in May."));
+    let said = two.here("sync", "{}");
+    assert!(said.starts_with("Synced with your own remotes, one line a repository:\n- home: nothing arrived, ") && !said.contains("refused"), "{said}");
+    assert_eq!(remote_at(&two.remote, SESSION), Some(head(&two.here)), "sent to its own branch, as before");
+    assert_eq!(remote_at(&two.remote, "trunk"), trunk, "the other branch left alone");
+    assert_eq!(remote_at(&two.remote, "main"), None);
+}
+
+#[test]
+fn sync_c_4_8_with_auto_on_a_session_s_branch_plop_brings_in_main_and_each_filing_is_sent_to_it() {
+    let two = session("s_auto");
+    let on = two.here("sync", r#"{"auto":"on"}"#);
+    assert!(on.ends_with("\n- home: nothing arrived, changes left, no new piece."), "{on}");
+    assert_eq!(remote_at(&two.remote, "main"), Some(head(&two.here)), "the setting sent to main");
+    let filed = two.here("remember", &memory_args("The fence", "Painted in May."));
+    assert!(filed.starts_with("Filed as M-0007") && !filed.contains("Not sent") && !filed.contains("refused"), "{filed}");
+    assert_eq!(remote_at(&two.remote, "main"), Some(head(&two.here)), "the filing sent to main at once");
+    two.there("sync", "{}");
+    two.there("remember", &memory_args("The gutter", "Cleaned in October."));
+    two.there("sync", "{}");
+    let got = two.here("plop", "{}");
+    assert!(got.contains("\n\nFrom another machine, in home: 1 piece arrived (1 in home).\n\n"), "{got}");
+    assert!(got.contains("- M-0008 [home] · The gutter"), "read after the sync: {got}");
+}
+
+#[test]
+fn sync_c_4_8_with_auto_on_a_filing_refused_on_main_goes_to_the_session_s_branch_and_is_said() {
+    let two = session("s_auto_refused");
+    protect_main(&two.remote);
+    let on = two.here("sync", r#"{"auto":"on"}"#);
+    assert!(on.ends_with(&format!("changes left, no new piece. {REFUSED}")), "{on}");
+    let filed = two.here("remember", &memory_args("The fence", "Painted in May."));
+    assert!(
+        filed.starts_with("Filed as M-0007")
+            && filed.ends_with(" The remote of home refused its main branch main, so what left went to the branch claude/x."),
+        "{filed}"
+    );
+    assert_eq!(remote_at(&two.remote, SESSION), Some(head(&two.here)));
+}
+
+// ---------------------------------------------------------------------------------------------
 // A repository that keeps its own history, synced with its own remote (1 check)
 // ---------------------------------------------------------------------------------------------
 

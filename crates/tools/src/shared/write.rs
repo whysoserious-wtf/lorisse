@@ -55,7 +55,7 @@ pub fn call(tool: &str, args: Option<&Json>) -> Answer {
     if !answer.is_error {
         if let Some(said) = sync::send_after(&root) {
             answer.text.push(' ');
-            answer.text.push_str(said);
+            answer.text.push_str(&said);
         }
     }
     answer

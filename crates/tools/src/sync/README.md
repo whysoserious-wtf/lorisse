@@ -11,6 +11,7 @@ What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
 - **in step**: this machine and the remote hold the same history.
 - **twin**: a piece filed here and not yet sent whose number the other machine gave too; it is given the next free number here.
 - **automatic**: the line `sync: auto` in the root's `config.yaml`.
+- **main branch**: the branch the remote names as its own; a session's own branch (the Claude app's cloud makes one per session) is synced with it, not with itself.
 
 ## The folder layout
 
@@ -28,9 +29,9 @@ sync ─▶ repositories ─▶ fetch ─▶ in step | fast-forward | send | mer
 ```
 
 1. **sync ─▶ repositories**: the root, then each row of `config.yaml` that keeps its own history on this machine; a row not here is one line.
-2. **fetch ─▶ …**: the branch is compared with the remote's as fetched: ahead, behind, or both.
+2. **fetch ─▶ …**: the branch is compared with the remote's as fetched: ahead, behind, or both. On a session's own branch, the remote's branch compared with is its main one.
 3. **merge**: checked first, nothing written; then the twins renumbered in one commit, `git merge --no-commit`, the counters and the days' pages written, one commit by Lorisse.
-4. **send**: `git push` of the branch; a refusal is said, never an error.
+4. **send**: `git push` of the branch, to the remote's main branch from a session's own; a refusal is said, never an error. When the remote refuses its main branch, the send goes to the session's own and the line names it.
 
 ## The API
 
@@ -49,10 +50,12 @@ cargo test --offline -p lorisse --test sync
 The choices of this build, for whoever works on the code. The contract does not promise them: another choice can be made later without the contract changing.
 - Git runs through the store's `remote` door: one call at a time, 20 s at most a call, then stopped; `GIT_TERMINAL_PROMPT=0`, no standard input, `GIT_EDITOR=:`.
 - The remote: the branch's own (`branch.<name>.remote`), else `origin`, else the first; the remote's branch of the same name. A send is `git push <remote> HEAD:refs/heads/<branch>`.
+- The remote's main branch: `git symbolic-ref -q refs/remotes/<remote>/HEAD` when the clone has it, no program toward the remote; else, after the fetch, `git ls-remote --symref <remote> HEAD refs/heads/main` (the branch its `HEAD` names, else `main` when it is listed), under the same 20 s and no terminal; else `main` when `refs/remotes/<remote>/main` is there. `plop`'s count of what waits never asks the remote. Found and not the branch checked out: the branch synced with is the main one, its tracking ref fetched by name (`refs/heads/<main>:refs/remotes/<remote>/<main>`, no `+`) when the fetch did not bring it, and a send is `git push <remote> HEAD:refs/heads/<main>`, never forced. A send whose error says `[remote rejected]` (a hook, a protected branch) is sent again as `HEAD:refs/heads/<branch>`; a send refused as not a fast-forward is not sent and leaves at the next sync. Not found: the branch checked out, as before.
+- After a refusal, each sync from that session tries the main branch again; until it is accepted, its pieces are counted as left and the refusal said again.
 - A piece, when counted: a `.md` file under a folder the settings name as a layer, or under the inbox. Its repository of the memory: the row whose folder holds it, else the root's name.
 - A twin: a piece added here whose number the other side's tree holds, or that its counters gave since the two sides parted. Its new number is one above the highest of both counters and of every number in both trees.
 - Files changed on both sides: `ids.json` takes the highest value of each prefix; a day's page keeps the other's text, then this machine's lines not already there, and the later `updated:`; every other file gives the merge up.
-- The commits of a sync carry `job: sync`: `sync(<new>): numbered anew, …` and `sync: in step with <remote>/<branch>, from <id>`. Undo refuses them. The setting's commit is `sync: automatic, on the person's word`, `job: plugin`, which undo takes back.
+- The commits of a sync carry `job: sync`: `sync(<new>): numbered anew, …` and `sync: in step with <remote>/<branch synced with>, from <id>`. Undo refuses them. The setting's commit is `sync: automatic, on the person's word`, `job: plugin`, which undo takes back.
 - `plop` knows whether a repository has a remote by reading its `.git/config`, with no program started; it counts the changes not sent against the remote's branch as last fetched.
 - Links to a twin are rewritten in the pieces of its own repository only.
 - `plop` is declared as `sync` is: not read-only, not destructive, open world; with sync automatic it may merge.

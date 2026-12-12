@@ -63,6 +63,7 @@ For the gate, which checks that each promise of the contract has one row here, a
 | C-4.5 | a remote path that does not exist; the environment forbids a terminal question | 2 checks · output | — |
 | C-4.6 | the line written as text, `plop` arrives, a filing sent, a send that fails does not fail the filing | 4 checks · writes | H-1, H-2 |
 | C-4.7 | no network in the program's sources, the new folder included; git the only program started | 1 check · the program's sources | — |
+| C-4.8 | a session on a branch of its own: what it files reaches the remote's main branch and the other machine, what the other filed arrives, a number given on both sides across the branches, the same piece changed on both given up, the main branch refused by the remote and the pieces sent to the session's branch and said, the main branch asked of the remote or found by name, a remote with neither as before, the automatic path and its refusal | 10 checks · writes | — |
 
 ## Run log
 

@@ -51,13 +51,61 @@ pub(crate) struct Moved {
     pub(crate) renumbered: Vec<(String, String)>,
     /// What was to leave could not be sent.
     pub(crate) not_sent: bool,
+    /// The remote refused its main branch: that branch, and the session's own the pieces went to.
+    pub(crate) refused: Option<(String, String)>,
 }
 
-/// The repository's remote, its branch, and the remote's branch as last fetched.
+/// The repository's remote, its branch, the remote's main branch when it is another one, and
+/// the branch synced with as last fetched.
 pub(crate) struct Link {
     pub(crate) remote: String,
     pub(crate) branch: String,
+    /// The remote's main branch, when the branch checked out is not it (a session's own branch).
+    pub(crate) main: Option<String>,
     pub(crate) tracking: String,
+}
+
+impl Link {
+    /// The remote and the branch checked out, the remote's main branch found as `ask` allows.
+    fn aimed(dir: &Path, remote: String, branch: String, ask: bool) -> Link {
+        let main = main_of(dir, &remote, ask).filter(|m| *m != branch);
+        let tracking = format!("refs/remotes/{remote}/{}", main.as_deref().unwrap_or(&branch));
+        Link { remote, branch, main, tracking }
+    }
+
+    /// The branch of the remote this one is brought in step with, and sent to.
+    pub(crate) fn target(&self) -> &str {
+        self.main.as_deref().unwrap_or(&self.branch)
+    }
+
+    /// The same link, the remote asked for its main branch when the clone does not name it.
+    pub(crate) fn asked(self, dir: &Path) -> Link {
+        Link::aimed(dir, self.remote, self.branch, true)
+    }
+}
+
+/// The branch the remote names as its own: `refs/remotes/<remote>/HEAD` when the clone has it;
+/// else, when `ask`, what the remote answers (its `HEAD`, else `main` when it has one); else
+/// `main` when the remote had one as last fetched.
+pub(crate) fn main_of(dir: &Path, remote: &str, ask: bool) -> Option<String> {
+    let prefix = format!("refs/remotes/{remote}/");
+    let head = format!("{prefix}HEAD");
+    if let Ok(out) = git(dir, &["symbolic-ref", "-q", &head]) {
+        let named = out.trim().strip_prefix(&prefix).filter(|n| !n.is_empty() && *n != "HEAD");
+        if let Some(named) = named {
+            return Some(named.to_string());
+        }
+    }
+    if ask {
+        if let Ok(out) = git(dir, &["ls-remote", "--symref", remote, "HEAD", "refs/heads/main"]) {
+            let named = out.lines().find_map(|l| l.strip_prefix("ref: refs/heads/")?.strip_suffix("\tHEAD"));
+            if let Some(named) = named.filter(|n| !n.is_empty()) {
+                return Some(named.to_string());
+            }
+            return out.lines().any(|l| l.ends_with("\trefs/heads/main")).then(|| "main".to_string());
+        }
+    }
+    rev(dir, &format!("{prefix}main")).map(|_| "main".to_string())
 }
 
 /// Git in the repository's folder, signed as the folder.
@@ -76,8 +124,9 @@ pub(crate) fn has_remote(dir: &Path) -> bool {
 }
 
 /// The remote and branch the repository syncs with: the branch's own remote, else `origin`,
-/// else the first one.
-pub(crate) fn link_of(dir: &Path) -> Result<Link, Outcome> {
+/// else the first one; the remote's main branch when it is not the one checked out, the remote
+/// asked for it only when `ask`.
+pub(crate) fn link_of(dir: &Path, ask: bool) -> Result<Link, Outcome> {
     let remotes: Vec<String> = match git(dir, &["remote"]) {
         Ok(out) => out.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect(),
         Err(Failed::NotStarted(_)) => return Err(Outcome::NoGit),
@@ -94,8 +143,7 @@ pub(crate) fn link_of(dir: &Path) -> Result<Link, Outcome> {
         .filter(|r| remotes.contains(r))
         .or_else(|| remotes.iter().find(|r| *r == "origin").cloned())
         .unwrap_or_else(|| remotes[0].clone());
-    let tracking = format!("refs/remotes/{remote}/{branch}");
-    Ok(Link { remote, branch, tracking })
+    Ok(Link::aimed(dir, remote, branch, ask))
 }
 
 /// A commit's full id, `None` when the name leads to none.
@@ -115,16 +163,51 @@ pub(crate) fn waiting(dir: &Path, link: &Link) -> Option<usize> {
     git(dir, &["rev-list", "--count", &range]).ok()?.trim().parse().ok()
 }
 
-/// This branch sent to the remote's; whether it was received.
-pub(crate) fn push(dir: &Path, link: &Link) -> bool {
-    let to = format!("HEAD:refs/heads/{}", link.branch);
-    git(dir, &["push", "--quiet", &link.remote, &to]).is_ok()
+/// Where a send went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sent {
+    /// Received on the branch synced with.
+    Yes,
+    /// The remote refused its main branch; received on the session's own.
+    Elsewhere,
+    /// Not received.
+    No,
+}
+
+/// This branch sent to the remote's main branch, or to its own name when that is the same; when
+/// the remote refuses its main branch, sent to the session's own instead. Never forced: a send
+/// that is not a fast-forward is refused by git, and is not sent.
+pub(crate) fn push(dir: &Path, link: &Link) -> Sent {
+    let to = format!("HEAD:refs/heads/{}", link.target());
+    match git(dir, &["push", "--quiet", &link.remote, &to]) {
+        Ok(_) => Sent::Yes,
+        Err(Failed::Refused(said)) if link.main.is_some() && said.contains("[remote rejected]") => {
+            let own = format!("HEAD:refs/heads/{}", link.branch);
+            match git(dir, &["push", "--quiet", &link.remote, &own]) {
+                Ok(_) => Sent::Elsewhere,
+                Err(_) => Sent::No,
+            }
+        }
+        Err(_) => Sent::No,
+    }
+}
+
+impl Moved {
+    /// What a send did, written in.
+    pub(crate) fn sent(mut self, sent: Sent, link: &Link) -> Moved {
+        match sent {
+            Sent::Yes => {}
+            Sent::No => self.not_sent = true,
+            Sent::Elsewhere => self.refused = Some((link.target().to_string(), link.branch.clone())),
+        }
+        self
+    }
 }
 
 /// One repository brought in step with its remote.
 pub(crate) fn one(repo: &Repo, folder: &Folder) -> Outcome {
     let dir = &repo.dir;
-    let link = match link_of(dir) {
+    let link = match link_of(dir, false) {
         Ok(link) => link,
         Err(outcome) => return outcome,
     };
@@ -132,6 +215,13 @@ pub(crate) fn one(repo: &Repo, folder: &Folder) -> Outcome {
         Ok(_) => {}
         Err(Failed::NotStarted(_)) => return Outcome::NoGit,
         Err(_) => return Outcome::NotReached,
+    }
+    let link = link.asked(dir);
+    if let Some(main) = &link.main {
+        if rev(dir, &link.tracking).is_none() {
+            let spec = format!("refs/heads/{main}:{}", link.tracking);
+            let _ = git(dir, &["fetch", "--quiet", "--no-tags", &link.remote, &spec]);
+        }
     }
     let Some(head) = rev(dir, "HEAD") else {
         return Outcome::InStep;
@@ -163,8 +253,8 @@ fn forward(repo: &Repo, folder: &Folder, head: &str, theirs: &str) -> Outcome {
 /// Only this machine moved: sent.
 fn send(repo: &Repo, folder: &Folder, link: &Link, theirs: Option<&str>, head: &str) -> Outcome {
     let left = pieces(repo, folder, theirs, head).iter().map(|(_, n)| n).sum();
-    let not_sent = !push(&repo.dir, link);
-    Outcome::Moved(Moved { left, went: true, not_sent, ..Moved::default() })
+    let sent = push(&repo.dir, link);
+    Outcome::Moved(Moved { left, went: true, ..Moved::default() }.sent(sent, link))
 }
 
 /// Why git stopped, in the person's words.
@@ -281,6 +371,9 @@ impl Outcome {
                 if m.not_sent {
                     said.push_str(&format!(" {}", super::NOT_SENT));
                 }
+                if let Some((main, branch)) = &m.refused {
+                    said.push_str(&format!(" {}", refused_sentence(None, main, branch)));
+                }
                 said
             }
             Outcome::GivenUp(files) => format!(
@@ -295,8 +388,15 @@ impl Outcome {
     /// What `plop` says of it, when it is something the person should hear.
     pub(crate) fn for_plop(&self, name: &str) -> Option<String> {
         match self {
-            Outcome::Moved(m) if m.came || !m.renumbered.is_empty() => {
-                Some(format!("From another machine, in {name}: {}.{}", m.arrived_words(), m.renumbered_words()))
+            Outcome::Moved(m) if m.came || !m.renumbered.is_empty() || m.refused.is_some() => {
+                let mut said = Vec::new();
+                if m.came || !m.renumbered.is_empty() {
+                    said.push(format!("From another machine, in {name}: {}.{}", m.arrived_words(), m.renumbered_words()));
+                }
+                if let Some((main, branch)) = &m.refused {
+                    said.push(refused_sentence(Some(name), main, branch));
+                }
+                Some(said.join(" "))
             }
             Outcome::NotReached => Some(format!("The remote of {name} was not reached: what another machine filed may not be here yet.")),
             Outcome::GivenUp(_) | Outcome::Stopped(_) => Some(self.line(name)[2..].replacen(": ", " was ", 1)),
@@ -308,6 +408,16 @@ impl Outcome {
     pub(crate) fn no_git(&self) -> Option<&'static str> {
         matches!(self, Outcome::NoGit).then_some("Install git, then ask again.")
     }
+}
+
+/// `The remote refused its main branch main, so what left went to the branch claude/x.`, the
+/// repository named when the sentence stands alone.
+pub(crate) fn refused_sentence(name: Option<&str>, main: &str, branch: &str) -> String {
+    let whose = match name {
+        Some(name) => format!("The remote of {name}"),
+        None => "The remote".to_string(),
+    };
+    format!("{whose} refused its main branch {main}, so what left went to the branch {branch}.")
 }
 
 /// Names in words: `a`, `a and b`, `a, b and c`.
@@ -360,5 +470,17 @@ mod tests {
     fn a_renumbering_is_said_with_its_article() {
         assert_eq!(renumbered_sentence("M-0341", "M-0345"), "M-0341 here is now M-0345: the other machine had filed an M-0341.");
         assert_eq!(renumbered_sentence("C-0002", "C-0003"), "C-0002 here is now C-0003: the other machine had filed a C-0002.");
+    }
+
+    #[test]
+    fn a_refused_main_branch_is_said_with_the_branch_the_pieces_went_to() {
+        assert_eq!(
+            refused_sentence(None, "main", "claude/x"),
+            "The remote refused its main branch main, so what left went to the branch claude/x."
+        );
+        assert_eq!(
+            refused_sentence(Some("home"), "main", "claude/x"),
+            "The remote of home refused its main branch main, so what left went to the branch claude/x."
+        );
     }
 }

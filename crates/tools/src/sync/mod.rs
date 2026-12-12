@@ -1,8 +1,9 @@
 //! Sync: `sync` brings each repository of the memory folder in step with its own remote, what
 //! another machine filed arriving and what was filed here leaving (`steps.rs`, `merge.rs`);
 //! `auto` writes the person's choice in the folder's settings. With it on, `plop` syncs before
-//! it reads and the writing call sends each filing. Git runs through the store's door to the
-//! remotes, one call at a time, never asking at a terminal.
+//! it reads and the writing call sends each filing. A session on a branch of its own is synced
+//! with the remote's main branch. Git runs through the store's door to the remotes, one call at
+//! a time, never asking at a terminal.
 
 mod merge;
 mod steps;
@@ -239,24 +240,34 @@ fn set_auto(root: &Path, on: bool) -> Result<String, String> {
     })
 }
 
-/// After a writing tool's commit, with sync automatic: each repository ahead of its remote sent;
-/// the sentence to add when one could not be.
-pub(crate) fn send_after(root: &Path) -> Option<&'static str> {
+/// After a writing tool's commit, with sync automatic: each repository ahead of its remote sent,
+/// to the remote's main branch from a session's own; the sentences to add when one could not be,
+/// or when the remote refused its main branch.
+pub(crate) fn send_after(root: &Path) -> Option<String> {
     if !is_auto(root) {
         return None;
     }
     let (_, repos) = repos(root).ok()?;
     let mut failed = false;
-    for (repo, said) in repos {
-        if said.is_some() || !steps::has_remote(&repo.dir) {
+    let mut said = Vec::new();
+    for (repo, outcome) in repos {
+        if outcome.is_some() || !steps::has_remote(&repo.dir) {
             continue;
         }
-        let Ok(link) = steps::link_of(&repo.dir) else { continue };
-        if steps::waiting(&repo.dir, &link).unwrap_or(0) > 0 && !steps::push(&repo.dir, &link) {
-            failed = true;
+        let Ok(link) = steps::link_of(&repo.dir, true) else { continue };
+        if steps::waiting(&repo.dir, &link).unwrap_or(0) == 0 {
+            continue;
+        }
+        match steps::push(&repo.dir, &link) {
+            steps::Sent::Yes => {}
+            steps::Sent::No => failed = true,
+            steps::Sent::Elsewhere => said.push(steps::refused_sentence(Some(&repo.name), link.target(), &link.branch)),
         }
     }
-    failed.then_some(NOT_SENT)
+    if failed {
+        said.push(NOT_SENT.to_string());
+    }
+    (!said.is_empty()).then(|| said.join(" "))
 }
 
 // =============================================================================
@@ -281,7 +292,7 @@ pub(crate) fn state_line(root: &Path) -> String {
     }
     let mut waiting = Some(0usize);
     for repo in &linked {
-        let count = steps::link_of(&repo.dir).ok().and_then(|link| steps::waiting(&repo.dir, &link));
+        let count = steps::link_of(&repo.dir, false).ok().and_then(|link| steps::waiting(&repo.dir, &link));
         waiting = waiting.zip(count).map(|(a, b)| a + b);
     }
     match waiting {

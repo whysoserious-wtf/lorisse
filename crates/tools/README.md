@@ -14,7 +14,7 @@ What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
 
 ```text
 crates/tools/
-├── Cargo.toml        the program `lorisse`, version 0.12.1; the store and the guard, nothing else
+├── Cargo.toml        the program `lorisse`, version 0.12.2; the store and the guard, nothing else
 ├── launcher.sh       copied by the build to `plugin/server/lorisse`: starts the program built for the machine
 ├── src/
 │   ├── main.rs       the protocol, the list of the tools with their declarations, the guard mode

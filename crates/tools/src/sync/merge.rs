@@ -2,7 +2,7 @@
 //! counter (the highest value kept), a day's journal page (the lines of both), a piece filed
 //! here whose number the other machine gave too (given the next free number here first, in one
 //! commit), or anything else, which gives the merge up. Then one merge commit signed as
-//! Lorisse's, sent to the remote.
+//! Lorisse's, sent to the remote's branch synced with (its main one, from a session's own).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -202,8 +202,8 @@ pub(crate) fn together(repo: &Repo, folder: &Folder, link: &Link, head: &str, th
         back(dir, head);
         return Outcome::Stopped(why);
     }
-    let not_sent = !push(dir, link);
-    Outcome::Moved(Moved { arrived, came: true, left, went: true, renumbered, not_sent })
+    let sent = push(dir, link);
+    Outcome::Moved(Moved { arrived, came: true, left, went: true, renumbered, ..Moved::default() }.sent(sent, link))
 }
 
 /// Whether a piece of this machine links to a piece given a new number.
@@ -431,7 +431,7 @@ fn merge(dir: &Path, folder: &Folder, link: &Link, head: &str, theirs: &str, cou
     if !left.trim().is_empty() {
         return Err("because git could not bring every file together".to_string());
     }
-    let subject = format!("sync: in step with {}/{}, from {}", link.remote, link.branch, short(head));
+    let subject = format!("sync: in step with {}/{}, from {}", link.remote, link.target(), short(head));
     let body = body();
     lorisse(&["commit", "--quiet", "-m", &subject, "-m", &body]).map(|_| ()).map_err(|_| "because the merge could not be committed".to_string())
 }
