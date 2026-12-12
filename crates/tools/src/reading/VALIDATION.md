@@ -40,8 +40,8 @@ For the gate, which checks that each promise of the contract has one row here, a
 
 | Clause | What is checked | Automated | By hand |
 |---|---|---|---|
-| C-4.1 | the session's folder when it is a memory folder, else the setting | 3 checks · input (the setting, the session's folder, both) | H-1, H-3 |
-| C-4.2 | no folder: one sentence, nothing created | 2 checks · output | — |
+| C-4.1 | the session's folder when it is a memory folder, else the setting, else the remembered folder, else the one memory folder under the session's | 10 checks · input (the setting, the session's folder, both; one folder under the session's, the setting and the remembered folder each winning over it, two under, a dot folder and a file, two levels down; the guard on a folder under) | H-1, H-3 |
+| C-4.2 | no folder: one sentence naming the session's folder, nothing created | 3 checks · output | — |
 | C-4.3 | a piece changed between two calls | 1 check · input | — |
 | C-4.4 | a second repository named in the sample's config | 2 checks · output (its piece found, its repository said) | — |
 | C-5.1 | the sample before and after every tool | 1 check · writes | H-2 |
