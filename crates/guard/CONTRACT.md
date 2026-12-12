@@ -6,7 +6,7 @@ Human file; format: `docs/contract_spec.md`. Stage design: nothing here is built
 
 ## 1. Role
 
-The plugin's guard: before a tool call runs, it says whether the call passes, asks or is refused, by the person's own rules, in Claude Code and in Cowork, on Windows and on a Mac.
+The plugin's guard: before a tool call runs, it says whether the call passes, asks or is refused, by the person's own rules, in Claude Code and in Cowork, on Windows, on a Mac and on Linux.
 
 ## 2. Does and does not
 
