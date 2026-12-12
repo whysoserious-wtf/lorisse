@@ -28,8 +28,8 @@ Does not:
 
 We want Lorisse to work on the one folder the person chose, and to say plainly when it has none.
 
-- **C-4.1** The program works on one folder, the memory folder: the folder the session is opened on, when that is a memory folder; otherwise the one the person gave in the plugin's setting; otherwise the one this machine remembers from the first day (`first_day` C-4.3). It looks nowhere else.
-- **C-4.2** With no memory folder, `where` and `plop` say so and offer to make one with `start`; every other tool answers that same sentence, and nothing is created.
+- **C-4.1** The program works on one folder, the memory folder: the folder the session is opened on, when that is a memory folder; otherwise the one the person gave in the plugin's setting; otherwise the one this machine remembers from the first day (`first_day` C-4.3); otherwise, when exactly one folder directly under the session's folder is a memory folder, that one: a cloud session of the Claude app starts one folder above the repository it copied. With two such folders, neither is taken. It looks nowhere else.
+- **C-4.2** With no memory folder, `where` and `plop` say so and offer to make one with `start`; every other tool answers that same sentence, and nothing is created. The sentence names the folder the session is opened on, so the person sees where the program looked.
 - **C-4.3** The folder is read at each call: a piece another program changed is seen at the next call.
 - **C-4.4** A memory folder can name several repositories in its config: their pieces are read as one memory, each said with the repository it comes from.
 

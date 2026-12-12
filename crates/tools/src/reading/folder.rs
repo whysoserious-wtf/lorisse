@@ -1,6 +1,7 @@
 //! The memory folder: the folder the session is opened on when it is a memory folder, else the
-//! plugin's setting, else the one this machine remembers from `start`; nowhere else. Read from
-//! the process's environment at each call.
+//! plugin's setting, else the one this machine remembers from `start`, else the one memory folder
+//! directly under the session's folder; nowhere else. Read from the process's environment at
+//! each call.
 
 use std::fs;
 use std::path::PathBuf;
@@ -28,6 +29,7 @@ pub enum Found {
     Setting,
     Session,
     Remembered,
+    Under,
 }
 
 /// The outcome of the search for a memory folder.
@@ -37,8 +39,10 @@ pub enum Folder {
     At(PathBuf, Found),
     /// A folder given by the setting that is no memory folder.
     NotMemory(PathBuf),
-    /// The session's folder is no memory folder, no setting, nothing remembered.
-    None,
+    /// The session's folder is no memory folder, no setting, nothing remembered, and not exactly
+    /// one memory folder directly under the session's folder: the session's folder when known,
+    /// and the memory folders under it when there are two or more.
+    None(Option<PathBuf>, Vec<PathBuf>),
 }
 
 impl Found {
@@ -48,13 +52,33 @@ impl Found {
             Found::Setting => "the plugin's setting",
             Found::Session => "the folder this session is opened on",
             Found::Remembered => "the folder this machine remembers from the first day",
+            Found::Under => "a folder under the one this session is opened on",
         }
     }
 }
 
-/// The one sentence for no memory folder.
-pub const NO_FOLDER: &str = "Lorisse has no memory folder yet: the tool start makes one ready \
+/// The sentence for no memory folder, when the session's folder is not known.
+const NO_FOLDER: &str = "Lorisse has no memory folder yet: the tool start makes one ready \
 in a minute, or give one in the plugin's setting \"memory_folder\", or open the session on your memory folder.";
+
+/// The one sentence for no memory folder: it names the folder the session is opened on, and the
+/// memory folders under it when there are two or more.
+pub fn no_folder(session: Option<&PathBuf>, under: &[PathBuf]) -> String {
+    let Some(session) = session else {
+        return NO_FOLDER.to_string();
+    };
+    match under.len() {
+        0 | 1 => format!(
+            "{NO_FOLDER} This session is opened on {}: neither it nor a folder directly under it is a memory folder.",
+            shown(session)
+        ),
+        _ => format!(
+            "Lorisse has no memory folder yet: this session is opened on {}, and several folders directly under it are memory folders: {}. Open the session on one of them, or give one in the plugin's setting \"memory_folder\"; or the tool start makes a new one ready in a minute.",
+            shown(session),
+            under.iter().map(shown).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
 
 /// Where the person changes the setting, the end of the sentences on a wrong setting.
 const WHERE_SET: &str = "the setting is changed in the Claude app under Customize, Plugins, Lorisse, and a new conversation reads it";
@@ -125,9 +149,9 @@ pub fn find() -> Folder {
     let session = given(PROJECT)
         .map(PathBuf::from)
         .or_else(|| std::env::current_dir().ok());
-    if let Some(path) = session {
-        if is_memory_folder(&path) {
-            return Folder::At(path, Found::Session);
+    if let Some(path) = &session {
+        if is_memory_folder(path) {
+            return Folder::At(path.clone(), Found::Session);
         }
     }
     match given(SETTING).or_else(|| given(OPTION)).map(PathBuf::from) {
@@ -136,7 +160,29 @@ pub fn find() -> Folder {
         None => {}
     }
     match remembered() {
-        Some(path) if is_memory_folder(&path) => Folder::At(path, Found::Remembered),
-        _ => Folder::None,
+        Some(path) if is_memory_folder(&path) => return Folder::At(path, Found::Remembered),
+        _ => {}
     }
+    let mut under = session.as_ref().map(memory_folders_under).unwrap_or_default();
+    match under.len() {
+        1 => Folder::At(under.remove(0), Found::Under),
+        _ => Folder::None(session, under),
+    }
+}
+
+/// The memory folders directly under `path`, by name: a name starting with a dot is skipped,
+/// a link is not followed, nothing deeper is read.
+fn memory_folders_under(path: &PathBuf) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(path) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()))
+        .map(|e| e.path())
+        .filter(is_memory_folder)
+        .collect();
+    found.sort();
+    found
 }

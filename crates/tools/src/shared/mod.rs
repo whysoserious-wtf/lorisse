@@ -57,7 +57,7 @@ pub(crate) fn root() -> Result<PathBuf, Answer> {
     match folder::find() {
         Folder::At(path, _) => Ok(path),
         Folder::NotMemory(path) => Err(Answer::error(folder::not_memory(&path))),
-        Folder::None => Err(Answer::error(folder::NO_FOLDER.to_string())),
+        Folder::None(session, under) => Err(Answer::error(folder::no_folder(session.as_ref(), &under))),
     }
 }
 

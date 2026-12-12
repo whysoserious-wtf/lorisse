@@ -19,7 +19,8 @@ fn shown(path: &Path) -> String {
 }
 
 // ---------------------------------------------------------------------------------------------
-// reading C-4.1 the session's folder when it is a memory folder, else the setting (3 checks)
+// reading C-4.1 the session's folder when it is a memory folder, else the setting, else the
+// remembered one, else the one memory folder directly under the session's folder (9 checks)
 // ---------------------------------------------------------------------------------------------
 
 #[test]
@@ -34,7 +35,7 @@ fn reading_c_4_1_the_setting_gives_the_folder_whatever_folder_the_program_runs_i
     );
     assert!(got[0].contains(&shown(copy.path())), "{}", got[0]);
     assert!(got[0].contains("the plugin's setting"), "{}", got[0]);
-    assert!(got[0].contains("0.12.0"), "{}", got[0]);
+    assert!(got[0].contains(&format!("Lorisse's version: {}.", env!("CARGO_PKG_VERSION"))), "{}", got[0]);
     assert!(got[1].contains("M-0001 [home] · The boiler's contract"), "{}", got[1]);
 }
 
@@ -70,8 +71,94 @@ fn reading_c_4_1_the_session_folder_wins_over_the_setting_when_it_is_a_memory_fo
     assert!(got[1].contains("M-0020"), "{}", got[1]);
 }
 
+/// The words `where` says for a folder found under the session's.
+const UNDER: &str = "Found by: a folder under the one this session is opened on.";
+
+#[test]
+fn reading_c_4_1_the_one_memory_folder_under_the_session_folder_is_taken() {
+    let session = Temp::empty("under_one");
+    let memory = session.sample_in("memory-of-someone");
+    session.write("notes/readme.txt", "a folder that is no memory folder");
+    let project = text_of(session.path());
+    let calls = [("where", "{}"), ("search", r#"{"text":"boiler"}"#)];
+    let got = ask(&[(PROJECT, &project)], None, &calls);
+    assert!(got[0].contains(&format!("The memory folder: {}\n", shown(&memory))), "{}", got[0]);
+    assert!(got[0].contains(UNDER), "{}", got[0]);
+    assert!(got[1].contains("M-0001 [home] · The boiler's contract"), "{}", got[1]);
+    let by_cwd = ask(&[], Some(session.path()), &calls);
+    assert!(by_cwd[0].contains(UNDER), "{}", by_cwd[0]);
+    assert!(by_cwd[1].contains("M-0001 [home] · The boiler's contract"), "{}", by_cwd[1]);
+}
+
+#[test]
+fn reading_c_4_1_the_setting_wins_over_a_folder_under_the_session_folder() {
+    let session = Temp::empty("under_setting");
+    session.sample_in("memory-under");
+    let given = Temp::sample("under_setting_given");
+    let setting = text_of(given.path());
+    let project = text_of(session.path());
+    let got = ask(&[(SETTING, &setting), (PROJECT, &project)], None, &[("where", "{}")]);
+    assert!(got[0].contains(&shown(given.path())), "{}", got[0]);
+    assert!(got[0].contains("Found by: the plugin's setting."), "{}", got[0]);
+}
+
+#[test]
+fn reading_c_4_1_the_remembered_folder_wins_over_a_folder_under_the_session_folder() {
+    let session = Temp::empty("under_remembered");
+    session.sample_in("memory-under");
+    let remembered = Temp::sample("under_remembered_kept");
+    let home = Temp::empty("under_remembered_home");
+    home.write(".lorisse-folder", &format!("{}\n", text_of(remembered.path())));
+    let home_text = text_of(home.path());
+    let project = text_of(session.path());
+    let got = ask(&[(HOME, &home_text), (PROJECT, &project)], None, &[("where", "{}")]);
+    assert!(got[0].contains(&shown(remembered.path())), "{}", got[0]);
+    assert!(got[0].contains("Found by: the folder this machine remembers from the first day."), "{}", got[0]);
+}
+
+#[test]
+fn reading_c_4_1_two_memory_folders_under_the_session_folder_neither_is_taken_both_are_named() {
+    let session = Temp::empty("under_two");
+    let first = session.sample_in("alpha");
+    let second = session.sample_in("beta");
+    let project = text_of(session.path());
+    let got = ask(&[(PROJECT, &project)], None, &[("where", "{}"), ("search", r#"{"text":"boiler"}"#)]);
+    let sentence = got[0].lines().next().unwrap();
+    assert!(sentence.starts_with("Lorisse has no memory folder yet"), "{}", got[0]);
+    assert!(sentence.contains(&format!("this session is opened on {}", shown(session.path()))), "{sentence}");
+    assert!(sentence.contains(&shown(&first)) && sentence.contains(&shown(&second)), "{sentence}");
+    assert!(sentence.contains("Open the session on one of them, or give one in the plugin's setting"), "{sentence}");
+    assert!(!got[0].contains("Found by"), "{}", got[0]);
+    assert_eq!(got[1], sentence, "every other tool, the same sentence");
+}
+
+#[test]
+fn reading_c_4_1_a_dot_folder_and_a_file_named_like_a_folder_are_not_taken() {
+    let session = Temp::empty("under_dot");
+    session.sample_in(".hidden-memory");
+    session.write("memory-file", "a file, not a folder");
+    session.write("other/config.txt", "not the store's settings");
+    let project = text_of(session.path());
+    let got = ask(&[(PROJECT, &project)], None, &[("where", "{}")]);
+    assert_eq!(got[0].lines().next(), Some(no_folder(session.path()).as_str()), "{}", got[0]);
+    let memory = session.sample_in("memory");
+    let got = ask(&[(PROJECT, &project)], None, &[("where", "{}")]);
+    assert!(got[0].contains(&shown(&memory)) && got[0].contains(UNDER), "the dot folder makes no second: {}", got[0]);
+}
+
+#[test]
+fn reading_c_4_1_a_memory_folder_two_levels_down_is_not_found() {
+    let session = Temp::empty("under_deep");
+    session.sample_in("outer/inner");
+    let project = text_of(session.path());
+    let got = ask(&[(PROJECT, &project)], None, &[("where", "{}"), ("read", r#"{"piece":"M-0001"}"#)]);
+    let sentence = no_folder(session.path());
+    assert_eq!(got[0].lines().next(), Some(sentence.as_str()), "{}", got[0]);
+    assert_eq!(got[1], sentence);
+}
+
 // ---------------------------------------------------------------------------------------------
-// reading C-4.2 no folder: one sentence, nothing created (2 checks)
+// reading C-4.2 no folder: one sentence naming the session's folder, nothing created (3 checks)
 // ---------------------------------------------------------------------------------------------
 
 #[test]
@@ -91,11 +178,27 @@ fn reading_c_4_2_no_folder_where_says_so_and_every_other_tool_the_same_sentence(
             ("import", r#"{"text":"[2020-01-01] - x"}"#),
         ],
     );
-    assert_eq!(got[0].lines().next(), Some(NO_FOLDER), "{}", got[0]);
-    assert!(NO_FOLDER.contains("the tool start makes one ready"), "where and plop offer start");
+    let sentence = no_folder(empty.path());
+    assert_eq!(got[0].lines().next(), Some(sentence.as_str()), "{}", got[0]);
+    assert!(sentence.contains("the tool start makes one ready"), "where and plop offer start");
     for other in &got[1..] {
-        assert_eq!(other, NO_FOLDER);
+        assert_eq!(other, &sentence);
     }
+}
+
+#[test]
+fn reading_c_4_2_the_sentence_names_the_folder_the_session_is_opened_on() {
+    let session = Temp::empty("none_named");
+    let by_cwd = ask(&[], Some(session.path()), &[("where", "{}"), ("search", r#"{"text":"x"}"#)]);
+    for said in &by_cwd {
+        let first = said.lines().next().unwrap();
+        assert!(first.starts_with(NO_FOLDER), "{said}");
+        assert!(first.contains("This session is opened on "), "{said}");
+        assert!(first.contains("neither it nor a folder directly under it is a memory folder"), "{said}");
+    }
+    let project = text_of(session.path());
+    let by_project = ask(&[(PROJECT, &project)], None, &[("where", "{}")]);
+    assert_eq!(by_project[0].lines().next(), Some(no_folder(session.path()).as_str()), "{}", by_project[0]);
 }
 
 #[test]

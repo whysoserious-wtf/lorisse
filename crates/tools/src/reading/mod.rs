@@ -27,7 +27,9 @@ pub fn where_is() -> Answer {
             found.words()
         )),
         Folder::NotMemory(path) => Answer::ok(format!("{}\n{version}", folder::not_memory(&path))),
-        Folder::None => Answer::ok(format!("{}\n{version}", folder::NO_FOLDER)),
+        Folder::None(session, under) => {
+            Answer::ok(format!("{}\n{version}", folder::no_folder(session.as_ref(), &under)))
+        }
     }
 }
 

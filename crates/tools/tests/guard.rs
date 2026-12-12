@@ -74,6 +74,20 @@ fn the_rules_of_the_folder_this_machine_remembers_are_obeyed() {
 }
 
 #[test]
+fn the_rules_of_the_one_memory_folder_under_the_session_folder_are_obeyed() {
+    let session = folder("under");
+    let memory = session.join("memory-of-someone");
+    fs::create_dir_all(&memory).unwrap();
+    fs::write(memory.join("config.yaml"), "kinds: [fact]\n").unwrap();
+    fs::write(memory.join("rules.yaml"), "pass:\n  lorisse: [where]\nnever:\n  lorisse: [search]\n").unwrap();
+    let refused = guard(&call("mcp__plugin_lorisse_lorisse__search"), &session);
+    assert!(refused.contains(r#""permissionDecision":"deny""#), "{refused}");
+    let passed = guard(&call("mcp__plugin_lorisse_lorisse__where"), &session);
+    assert!(passed.contains(r#""permissionDecision":"allow""#), "{passed}");
+    let _ = fs::remove_dir_all(&session);
+}
+
+#[test]
 fn anything_else_on_stdin_gets_nothing_and_a_good_ending() {
     let nowhere = folder("garbage");
     for received in ["", "not json", "{}", r#"{"hook_event_name":"PreToolUse"}"#] {

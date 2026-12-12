@@ -13,6 +13,6 @@ You talk with Claude as usual. When something matters (a decision, a date, what 
 
 It runs where Claude can start a program on your machine: the Code tab and Cowork. A plain chat cannot reach it.
 
-It also runs in a cloud session of the Claude app, from your phone with your computer off: open the session on the repository that holds your memory, and Lorisse reads it there, with nothing to set.
+It also runs in a cloud session of the Claude app, from your phone with your computer off: open the session on the repository that holds your memory, and Lorisse reads it there, with nothing to set, also when the app copies that repository one folder below the place the session starts.
 
 Install and first steps: [lorisse.ai](https://lorisse.ai)

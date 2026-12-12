@@ -44,6 +44,27 @@ fn versions_in(news: &str) -> Vec<String> {
         .collect()
 }
 
+/// The versions of the entries of `news.txt`, newest first, as their texts.
+fn entry_versions() -> Vec<String> {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/opening/news.txt");
+    let text = fs::read_to_string(file).unwrap();
+    let mut all: Vec<(u32, u32, u32)> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| l.split_once(": ").map(|(v, _)| parsed(v)))
+        .collect();
+    all.sort();
+    all.reverse();
+    all.into_iter().map(|(a, b, c)| format!("{a}.{b}.{c}")).collect()
+}
+
+/// The version before the program's own: the newest entry below it, whatever the version.
+fn version_before() -> String {
+    let now = parsed(VERSION);
+    entry_versions().into_iter().find(|v| parsed(v) < now).expect("an entry before the program's own")
+}
+
 fn kept(home: &Path) -> String {
     fs::read_to_string(home.join(KEPT)).unwrap_or_default().trim().to_string()
 }
@@ -62,7 +83,7 @@ fn parsed(text: &str) -> (u32, u32, u32) {
 #[test]
 fn opening_c_7_1_the_first_plop_after_a_new_version_says_what_is_new_since_the_last_one() {
     let home = Temp::empty("news_home_new");
-    home.write(KEPT, "0.11.0\n");
+    home.write(KEPT, &format!("{}\n", version_before()));
     let copy = Temp::sample("news_new");
     let got = plop_with(home.path(), copy.path());
     let news = news_of(&got).unwrap_or_else(|| panic!("{got}"));
@@ -125,9 +146,13 @@ fn opening_c_7_1_a_machine_from_before_is_told_the_versions_after_0_8_0_once() {
     let home_text = text_of(home.path());
     let first = ask(&[(HOME, &home_text)], Some(elsewhere.path()), &[("plop", "{}")]).remove(0);
     let news = news_of(&first).unwrap_or_else(|| panic!("{first}"));
-    let mut want: Vec<String> = vec![VERSION.to_string()];
-    want.extend(["0.11.0", "0.10.0"].iter().map(|v| v.to_string()).filter(|v| v != VERSION));
-    want.truncate(3);
+    let now = parsed(VERSION);
+    let want: Vec<String> = entry_versions()
+        .into_iter()
+        .filter(|v| parsed(v) <= now && parsed(v) > (0, 8, 0))
+        .take(3)
+        .collect();
+    assert_eq!(want.first(), Some(&VERSION.to_string()), "the program's own entry first");
     assert_eq!(versions_in(&news), want, "{news}");
     assert!(news.contains(PAGE_LINE), "more than three versions since: the site's page named: {news}");
     assert_eq!(kept(home.path()), VERSION);
