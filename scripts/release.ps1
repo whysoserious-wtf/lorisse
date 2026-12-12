@@ -7,7 +7,8 @@
     Run once the source is pushed to main, on the owner's word. In order, stopping at the
     first step that fails:
       1. waits until GitHub's build of the pushed commit has ended, and ended well;
-      2. pulls the commit that carries the two built programs;
+      2. pulls the commit that carries the built programs (lorisse.exe, lorisse-mac,
+         lorisse-linux-x86_64, lorisse-linux-arm64) and the launcher plugin/server/lorisse;
       3. raises the version of plugin/.claude-plugin/plugin.json to the program's own
          (crates/tools/Cargo.toml), when the program's is the higher;
       4. runs the gate (scripts/verify.ps1): green or nothing is pushed;

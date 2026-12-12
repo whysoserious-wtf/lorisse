@@ -6,7 +6,7 @@ Human file; format: `docs/contract_spec.md`. Stage design: the clause ids may st
 
 ## 1. Role
 
-The one door to a memory folder: the only code that reads a piece's file, for the plugin's program, on Windows and on a Mac.
+The one door to a memory folder: the only code that reads a piece's file, for the plugin's program, on Windows, on a Mac and on Linux.
 
 ## 2. Does and does not
 

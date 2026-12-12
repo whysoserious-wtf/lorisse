@@ -20,13 +20,22 @@
                                         and on plugin/, with the newest claude.exe of the VS Code
                                         extension; none found: skipped, never red
       6. the package                    plugin/ holds only the card, its page, its image, .mcp.json, skills/, server/, hooks/
-      7. the versions                   the marketplace entry names no version, the card one
-      8. the scripts                    every .ps1 of the repository is plain ASCII and opens on
+      7. the launcher                   crates/tools/launcher.sh is LF, plain ASCII, opens on
+                                        #!/bin/sh and names exactly the programs the build's
+                                        commit job writes (lorisse.exe, lorisse-mac,
+                                        lorisse-linux-x86_64, lorisse-linux-arm64), and that job
+                                        copies it to plugin/server/lorisse; plugin/server/ holds
+                                        only lorisse and those programs; plugin/server/lorisse is
+                                        the launcher byte for byte with all four beside it, or,
+                                        until the build's first commit of the launcher, the old
+                                        Mac program beside lorisse.exe
+      8. the versions                   the marketplace entry names no version, the card one
+      9. the scripts                    every .ps1 of the repository is plain ASCII and opens on
                                         a help block (<# with .SYNOPSIS)
-      9. the clauses                    in every part, each clause of its CONTRACT.md has one row
+     10. the clauses                    in every part, each clause of its CONTRACT.md has one row
                                         in the VALIDATION.md beside it; no contract past 4 themes
                                         or 20 clauses, no validation past 12 steps by hand
-     10. the sample                     sample/ has no change against git (the index) after the
+     11. the sample                     sample/ has no change against git (the index) after the
                                         tests, and no file git does not know
 
     Nothing is downloaded: cargo runs with --offline. Writes under target/ only.
@@ -157,7 +166,58 @@ if ($extra.Count -eq 0 -and $missing.Count -eq 0) {
     Write-Check 'red' 'package' ('more: [{0}], missing: [{1}]' -f ($extra -join ', '), ($missing -join ', '))
 }
 
-# 7. The versions: none in the marketplace entry, one on the card.
+# 7. The launcher, and the programs' names in plugin/server/.
+$programs = @('lorisse-linux-arm64', 'lorisse-linux-x86_64', 'lorisse-mac', 'lorisse.exe' | Sort-Object)
+$off = @()
+$source = Join-Path $repo 'crates/tools/launcher.sh'
+$launcherBytes = $null
+if (-not (Test-Path -LiteralPath $source)) {
+    $off += 'crates/tools/launcher.sh: missing'
+} else {
+    $launcherBytes = [IO.File]::ReadAllBytes($source)
+    if ($launcherBytes | Where-Object { $_ -gt 127 } | Select-Object -First 1) { $off += 'the launcher: not plain ASCII (or a byte-order mark)' }
+    if ($launcherBytes -contains 13) { $off += 'the launcher: a CR in its line ends, LF only' }
+    $text = [Text.Encoding]::ASCII.GetString($launcherBytes)
+    if (-not $text.StartsWith("#!/bin/sh`n")) { $off += 'the launcher: its first line is not #!/bin/sh' }
+    $named = @([regex]::Matches($text, 'lorisse(-[a-z0-9_-]+|\.exe)') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+    if (($named -join ',') -ne ($programs -join ',')) { $off += ('the launcher names [{0}], the build writes [{1}]' -f ($named -join ', '), ($programs -join ', ')) }
+}
+$workflow = Join-Path $repo '.github/workflows/build.yml'
+if (-not (Test-Path -LiteralPath $workflow)) {
+    $off += '.github/workflows/build.yml: missing'
+} else {
+    $yml = [IO.File]::ReadAllText($workflow)
+    $written = @([regex]::Matches($yml, 'plugin/server/(lorisse(?:-[A-Za-z0-9_-]+|\.exe))') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    if (($written -join ',') -ne ($programs -join ',')) { $off += ('the build writes [{0}], the gate knows [{1}]' -f ($written -join ', '), ($programs -join ', ')) }
+    if (-not $yml.Contains('cp crates/tools/launcher.sh plugin/server/lorisse')) { $off += 'the build does not copy crates/tools/launcher.sh to plugin/server/lorisse' }
+}
+$server = Join-Path $plugin 'server'
+$state = 'no plugin/server/'
+if (Test-Path -LiteralPath $server) {
+    $here = @(Get-ChildItem -LiteralPath $server -Force | ForEach-Object { $_.Name })
+    $more = @($here | Where-Object { $_ -ne 'lorisse' -and $programs -notcontains $_ })
+    if ($more.Count) { $off += ('plugin/server/ holds more: [{0}]' -f ($more -join ', ')) }
+    $front = Join-Path $server 'lorisse'
+    if (-not (Test-Path -LiteralPath $front)) {
+        $off += 'plugin/server/lorisse: missing'
+    } else {
+        $frontBytes = [IO.File]::ReadAllBytes($front)
+        if ($frontBytes.Length -ge 2 -and $frontBytes[0] -eq 35 -and $frontBytes[1] -eq 33) {
+            if ($null -eq $launcherBytes -or [Convert]::ToBase64String($frontBytes) -ne [Convert]::ToBase64String($launcherBytes)) { $off += 'plugin/server/lorisse is a script, not the launcher byte for byte' }
+            $absent = @($programs | Where-Object { $here -notcontains $_ })
+            if ($absent.Count) { $off += ('the launcher is in plugin/server/ without [{0}]' -f ($absent -join ', ')) }
+            $state = 'plugin/server/ holds the launcher and its four programs'
+        } else {
+            if ($here -notcontains 'lorisse.exe') { $off += 'plugin/server/lorisse.exe: missing' }
+            $state = 'plugin/server/ holds the Mac program under its old name and lorisse.exe, until the build commits the launcher'
+        }
+    }
+} else {
+    $off += 'plugin/server/: missing'
+}
+if ($off.Count -eq 0) { Write-Check 'ok' 'launcher' ('LF, plain ASCII, #!/bin/sh, names the four programs the build writes; {0}' -f $state) } else { Write-Why $off 20; Write-Check 'red' 'launcher' ('{0} finding(s)' -f $off.Count) }
+
+# 8. The versions: none in the marketplace entry, one on the card.
 try {
     $market = Get-Content -LiteralPath (Join-Path $repo '.claude-plugin/marketplace.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $cardJson = Get-Content -LiteralPath (Join-Path $plugin '.claude-plugin/plugin.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -171,7 +231,7 @@ try {
     Write-Check 'red' 'versions' ('cannot read the cards: {0}' -f $_.Exception.Message)
 }
 
-# 8. The scripts: plain ASCII, a help block on top.
+# 9. The scripts: plain ASCII, a help block on top.
 $ps = @(Get-ChildItem -LiteralPath $repo -Recurse -File -Filter '*.ps1' -Force | Where-Object { $_.FullName -notmatch '[\\/](target|\.git)[\\/]' })
 $off = @()
 foreach ($f in $ps) {
@@ -184,7 +244,7 @@ foreach ($f in $ps) {
 }
 if ($off.Count -eq 0) { Write-Check 'ok' 'scripts' ('{0} .ps1 file(s), plain ASCII, each with its help block' -f $ps.Count) } else { Write-Why $off 20; Write-Check 'red' 'scripts' ('{0} finding(s)' -f $off.Count) }
 
-# 9. The clauses: in every part (a folder holding a CONTRACT.md), each clause one row in the
+# 10. The clauses: in every part (a folder holding a CONTRACT.md), each clause one row in the
 # VALIDATION.md beside it; and a contract a person reads to its end: at most 4 themes and 20
 # clauses, its validation at most 12 steps by hand. Past that the part is cut in two.
 $maxThemes = 4
@@ -215,7 +275,7 @@ foreach ($file in $contracts) {
 }
 if ($total -gt 0 -and $off.Count -eq 0) { Write-Check 'ok' 'clauses' ('{0} clause(s) in {1} contract(s), one row each, none past {2} themes or {3} clauses' -f $total, $contracts.Count, $maxThemes, $maxClauses) } else { Write-Why $off 20; Write-Check 'red' 'clauses' ('{0} clause(s) in {1} contract(s), {2} off' -f $total, $contracts.Count, $off.Count) }
 
-# 10. The sample: as git holds it, after the tests.
+# 11. The sample: as git holds it, after the tests.
 $changed = @(& git -C $repo diff --name-only -- sample 2>$null)
 $unknown = @(& git -C $repo ls-files --others --exclude-standard -- sample 2>$null)
 if ($changed.Count -eq 0 -and $unknown.Count -eq 0) {

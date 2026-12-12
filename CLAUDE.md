@@ -17,7 +17,7 @@ Lorisse as a plugin of the Claude app. The repository is the workshop; the folde
 | `sample/` | a small memory folder made for the checks and the walk; no person's data |
 | `scripts/` | the gate (`verify.ps1`), the sample's copy for the walk (`walk_sample.ps1`), the try with Claude in one call (`try_plugin.ps1`), the release after a push (`release.ps1`), and the method's checks, copied whole from the method and never edited here |
 | `docs/contract_spec.md` | how a part's three pages are written, copied from the method |
-| `.github/workflows/build.yml` | builds the program for Windows and for a Mac and commits both to `plugin/server/` |
+| `.github/workflows/build.yml` | builds the program for Windows, for a Mac and for Linux, and commits them to `plugin/server/` with the launcher (a copy of `crates/tools/launcher.sh`) |
 
 ## The rules
 

@@ -1,9 +1,14 @@
 # Line endings travel with the repository, not with a machine's git settings.
 * text=auto
 
-# The built programs are never touched as text. The Mac one has no extension.
+# The built programs are never touched as text; the Mac and Linux ones have no extension.
+# plugin/server/lorisse is the launcher, written by the build with LF: kept as it is.
 *.exe -text
 plugin/server/lorisse -text
+plugin/server/lorisse-* -text
+
+# The launcher's source, copied to plugin/server/lorisse by the build: LF on every checkout.
+crates/tools/launcher.sh text eol=lf
 
 # The fixtures and the sample are data the tests compare byte for byte: LF on every
 # platform. A Windows checkout's CRLF turns the store's tests red.

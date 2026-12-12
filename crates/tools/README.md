@@ -15,6 +15,7 @@ What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
 ```text
 crates/tools/
 ├── Cargo.toml        the program `lorisse`, version 0.11.0; the store and the guard, nothing else
+├── launcher.sh       copied by the build to `plugin/server/lorisse`: starts the program built for the machine
 ├── src/
 │   ├── main.rs       the protocol, the list of the tools with their declarations, the guard mode
 │   ├── json.rs       a small JSON value, parser and writer, the standard library only
@@ -56,4 +57,5 @@ The choices of this build, for whoever works on the code. The contract does not 
 - A list's limit: ten. A text's limit: 6000 characters. A matched line's limit: 200 characters.
 - The protocol's version when the app names none: `2025-06-18`.
 - The program's own code uses the Rust standard library only, beside the store and the guard.
+- The built programs in `plugin/server/`: `lorisse.exe` (Windows), `lorisse-mac` (both Apple chips in one file), `lorisse-linux-x86_64` and `lorisse-linux-arm64` (musl, linked statically, for a cloud session of the Claude app). `lorisse` beside them is the launcher, a `sh` script copied from `launcher.sh` in the same commit as the programs: it looks at `uname -s` and `uname -m` and replaces itself with the program for the machine; on Windows the Claude app starts `lorisse.exe` for that name. The launcher's file in this crate is the one to edit, never its copy.
 - The old `src/first_day.rs`, `src/folder.rs`, `src/tools.rs` and `src/writing.rs` are no longer compiled; `main.rs` names the paths of `first_day` and `writing` until they are removed.

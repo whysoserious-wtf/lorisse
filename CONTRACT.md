@@ -6,7 +6,7 @@ Human file; format: `docs/contract_spec.md`. Stage design: the clause ids may st
 
 ## 1. Role
 
-Lorisse as a person meets it in the Claude app: a program on their own machine that lets Claude read their memories and file new ones, through a short list of tools, on Windows and on a Mac.
+Lorisse as a person meets it in the Claude app: a program on their own machine that lets Claude read their memories and file new ones, through a short list of tools, on Windows, on a Mac, and on Linux in a session of the Claude app's cloud.
 
 ## 2. Does and does not
 
@@ -46,7 +46,8 @@ none: each row is in the contract of its part.
 - A short tutorial to keep the folder on a git service as well, for those who want a copy elsewhere.
 - The way out: the whole memory given back as one page of dated lines by category, so a person can leave with it or hand it to another assistant.
 - One memory for life and for the work on code: the assistant's own notes of a project as one more repository of the memory folder.
-- The same memory from the phone and the plain chat: the program on a server of the person's, the memories exchanged by git.
+- The same answers in a cloud session of the Claude app, opened from a phone on the repository that holds the memory: built for, not tried.
+- The same memory from the phone's plain chat: the program on a server of the person's, the memories exchanged by git.
 - A release that arrives whole: the card, the version and the programs together, never one before the other; and a check after each release that an installed copy says the new version.
 - Tasks, the inbox, the questions to check, what changed since the person last looked.
 - The plugin itself neither pulls nor pushes: the folder stays on the machine unless the person wants more.

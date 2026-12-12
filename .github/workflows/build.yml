@@ -1,7 +1,10 @@
 # Tests the workspace, then builds the program of crates/tools for a Mac (both Apple chips
-# and Intel, one file) and for Windows, and commits the two programs to plugin/server/ when
-# they changed. A plugin installed from GitHub carries only the files of the repository, so
-# the built programs live in it; this recipe is what makes them, from the source alone.
+# and Intel, one file), for Windows, and for Linux (x86-64 and arm64, each linked statically),
+# and commits them to plugin/server/ when they changed, with the launcher plugin/server/lorisse
+# (a copy of crates/tools/launcher.sh) that starts the one built for the machine. The launcher
+# and the renamed Mac program arrive in the same commit, so no commit holds one without the
+# other. A plugin installed from GitHub carries only the files of the repository, so the
+# built programs live in it; this recipe is what makes them, from the source alone.
 name: build
 
 on:
@@ -50,14 +53,14 @@ jobs:
       - name: Join both into one program
         run: |
           mkdir -p out
-          lipo -create -output out/lorisse \
+          lipo -create -output out/lorisse-mac \
             target/aarch64-apple-darwin/release/lorisse \
             target/x86_64-apple-darwin/release/lorisse
-          lipo -info out/lorisse
+          lipo -info out/lorisse-mac
       - uses: actions/upload-artifact@v4
         with:
           name: lorisse-mac
-          path: out/lorisse
+          path: out/lorisse-mac
           if-no-files-found: error
 
   windows:
@@ -86,8 +89,60 @@ jobs:
           path: target/release/lorisse.exe
           if-no-files-found: error
 
+  linux:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: The compiler (the store needs Rust 1.85 or newer)
+        run: rustc --version
+      - name: Add the two Linux targets (musl, linked statically)
+        run: rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+      - name: Tests
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --workspace --locked 2>&1 | tee test.log
+      - name: Say which tests failed
+        if: failure()
+        shell: bash
+        run: |
+          grep -E -A1 "^test .* FAILED$|panicked at|^error: test failed" test.log | cut -c1-600 | head -n 20 | while IFS= read -r line; do echo "::error::$line"; done
+      - name: Build for Linux x86-64
+        run: cargo build --release --locked -p lorisse --target x86_64-unknown-linux-musl
+      - name: Build for Linux arm64 (linked by the compiler's own linker, rust-lld)
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: cargo build --release --locked -p lorisse --target aarch64-unknown-linux-musl
+      - name: Name both, check each needs no loader, try the x86-64 one through the launcher
+        shell: bash
+        run: |
+          set -e
+          mkdir -p out
+          cp target/x86_64-unknown-linux-musl/release/lorisse out/lorisse-linux-x86_64
+          cp target/aarch64-unknown-linux-musl/release/lorisse out/lorisse-linux-arm64
+          file out/lorisse-linux-x86_64 out/lorisse-linux-arm64
+          for p in out/lorisse-linux-x86_64 out/lorisse-linux-arm64; do
+            if readelf -l "$p" | grep -q INTERP; then echo "::error::$p asks for a loader: not linked statically"; exit 1; fi
+          done
+          mkdir -p try
+          cp crates/tools/launcher.sh try/lorisse
+          cp out/lorisse-linux-x86_64 try/lorisse-linux-x86_64
+          chmod +x try/lorisse try/lorisse-linux-x86_64
+          said=$(echo '{"jsonrpc":"2.0","id":1,"method":"ping"}' | timeout 20 ./try/lorisse)
+          echo "$said"
+          case "$said" in *'"id":1'*) ;; *) echo "::error::the launcher did not start the x86-64 program"; exit 1 ;; esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lorisse-linux
+          path: |
+            out/lorisse-linux-x86_64
+            out/lorisse-linux-arm64
+          if-no-files-found: error
+
   commit:
-    needs: [mac, windows]
+    needs: [mac, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -103,13 +158,18 @@ jobs:
         with:
           name: lorisse-windows
           path: plugin/server
-      - name: Commit the two programs when they changed
+      - uses: actions/download-artifact@v4
+        with:
+          name: lorisse-linux
+          path: plugin/server
+      - name: Commit the launcher and the four programs when they changed
         run: |
-          chmod +x plugin/server/lorisse
+          cp crates/tools/launcher.sh plugin/server/lorisse
+          chmod +x plugin/server/lorisse plugin/server/lorisse-mac plugin/server/lorisse-linux-x86_64 plugin/server/lorisse-linux-arm64
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add plugin/server/lorisse plugin/server/lorisse.exe
-          git update-index --chmod=+x plugin/server/lorisse
+          git add plugin/server/lorisse plugin/server/lorisse.exe plugin/server/lorisse-mac plugin/server/lorisse-linux-x86_64 plugin/server/lorisse-linux-arm64
+          git update-index --chmod=+x plugin/server/lorisse plugin/server/lorisse-mac plugin/server/lorisse-linux-x86_64 plugin/server/lorisse-linux-arm64
           if git diff --cached --quiet; then
             echo "The programs did not change."
             exit 0

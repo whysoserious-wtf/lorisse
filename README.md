@@ -26,7 +26,7 @@ The rest is the workshop:
 | `sample/` | a small memory folder, every word invented, that the checks and the walk run on |
 | `status.yaml` | the table: one row per part, where it stands, what comes next |
 | `scripts/verify.ps1` | the gate: every check of the repository in one command |
-| `.github/workflows/build.yml` | builds the program for Windows and for a Mac and puts both in `plugin/server/` |
+| `.github/workflows/build.yml` | builds the program for Windows, for a Mac and for Linux, and puts them in `plugin/server/` with the launcher `lorisse` that starts the one for the machine |
 
 ## Where each thing is
 
@@ -143,7 +143,7 @@ claude plugin update lorisse@lorisse
 
 Then close the app and open it again: while it runs, it holds the old program.
 
-The program runs on your own machine. Cowork and Claude Code start it; a plain chat does not. It opens no network connection itself: to sync, it starts git toward your own remotes, and nowhere else.
+The program runs on your own machine. Cowork and Claude Code start it; a plain chat does not. A cloud session of the Claude app, opened on the repository that holds your memory, starts the Linux one, with nothing to set. It opens no network connection itself: to sync, it starts git toward your own remotes, and nowhere else.
 
 ## Build it yourself
 
@@ -152,7 +152,7 @@ cargo test --workspace
 cargo build --release -p lorisse
 ```
 
-The program is `target/release/lorisse` (or `lorisse.exe`); copy it to `plugin/server/` to try it. The program's own code uses the Rust standard library only; the store it reads through brings five crates: chrono, serde, serde_json, serde_yaml_ng and thiserror.
+The program is `target/release/lorisse` (or `lorisse.exe`); copy it to `plugin/server/` to try it: on Windows as `lorisse.exe`, on a Mac as `lorisse-mac`, on Linux as `lorisse-linux-x86_64` or `lorisse-linux-arm64`, the names the launcher `plugin/server/lorisse` starts. The program's own code uses the Rust standard library only; the store it reads through brings five crates: chrono, serde, serde_json, serde_yaml_ng and thiserror.
 
 ## License
 
