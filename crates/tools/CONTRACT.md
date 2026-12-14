@@ -2,7 +2,7 @@
 
 > written by the cut pass 2026-11-28 · reviewed by the owner: not yet
 
-Human file; format: `docs/contract_spec.md`. Stage design: the clause ids may still change. Every clause here is moved word for word from the root's contract; the root's `VALIDATION.md` gives each one's id of before. It holds what is true whatever the tool; each tool's own promises are in the contract of its subject, one folder under `src/`.
+Human file; format: `docs/contract_spec.md`. Stage design: the clause ids may still change. Every clause here is moved word for word from the root's contract; the root's `VALIDATION.md` gives each one's id of before. It holds what is true whatever the tool; each tool's own promises are in the contract of its subject, one folder under `src/`. Theme 7 was written on 2026-12-14, on the owner's rule that a limit lives where the program is started, never in what the session is told.
 
 ## 1. Role
 
@@ -13,6 +13,7 @@ The program the Claude app starts on the person's machine: it speaks the app's p
 - Speaks the Claude app's protocol and gives the list of the tools, each declared reading or writing.
 - Says what is shown of the memory and how an answer is cut, for every tool.
 - Carries the plugin's guard, in a mode of its own.
+- Holds a start to the repositories its starter names, for every tool.
 
 Does not:
 
@@ -46,7 +47,19 @@ We want every answer short enough for a conversation, and honest when it is cut.
 - **C-6.1** A list cut at its limit ends with one line that gives the count in all.
 - **C-6.2** A text cut at its limit ends with one line that says so and gives its full length.
 
-## 7. Behaviour
+## 7. A start held to some repositories
+
+We want an agent that reads what comes from outside (a mail, a web page), or that serves one subject only (the cellar, the comics), to reach the repositories it needs and no other, whatever it is told and whatever it decides. The limit is set by whoever starts the program, never by the session.
+
+- **C-7.1** The program can be started held to a list of repositories it sees. Held so, every tool answers as if the memory held those repositories and no other: a piece, a person, a tag or a journal page of another is not read, not listed, not found and not counted, and asked by its number the answer is the one for a number that does not exist. A repository inside a listed one is seen with it.
+- **C-7.2** Its start can also name, among the repositories it sees, the ones it writes in: without that second list it writes in all it sees, and with an empty one it writes in none. Nothing is written elsewhere: a filing, a note, a journal entry or a change that names another repository is refused in one sentence that says the start is held. `move` works only between two repositories it writes in.
+- **C-7.3** Held so, what changes the memory's shape or the person's rules is refused: no repository is made, no rule is written, the sync's setting is not changed. `undo` takes back only a change made in a repository it writes in, and `sync` speaks only of the repositories it sees.
+- **C-7.4** The limit is read once, when the program starts, and from its start alone: no file of the memory folder, no setting the session can write, no tool, and nothing a piece says widens it, narrows it or lifts it.
+- **C-7.5** A list that names a repository the folder does not hold, or one that is not on this machine, or a repository to write in that is not among those it sees, holds the program shut: every tool answers in one sentence that names it, and nothing is read or written. A limit is never dropped for being wrong.
+- **C-7.6** The list opens nothing more: a confidential repository that is not open to Claude stays unseen even when it is listed.
+- **C-7.7** `where` and `plop` say that the start is held and name the repositories it sees and the ones it writes in, so that a check from outside sees the limit without believing the session. `plop` gives the intro of a listed repository when it has one, and never the folder's own.
+
+## 8. Behaviour
 
 | Situation | Reaction |
 |---|---|
@@ -54,11 +67,14 @@ We want every answer short enough for a conversation, and honest when it is cut.
 | An argument missing or of the wrong kind | one sentence that says what is expected |
 | A piece whose header cannot be read | the answer names the file and gives the rest |
 | Any call, whatever the folder or the piece | the program answers and stays up |
+| Held, a piece of a repository it does not see, asked by its number | the sentence for a number that does not exist |
+| Held, a writing that names a repository it does not write in | one sentence that says the start is held; nothing written |
+| Held to a repository that is not there | every tool: one sentence that names it; nothing read or written |
 
-## 8. Wanted, not promised yet
+## 9. Wanted, not promised yet
 
 none
 
-## 9. Non-goals
+## 10. Non-goals
 
 none

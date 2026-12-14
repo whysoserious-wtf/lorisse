@@ -39,6 +39,8 @@ We want a part the person marked confidential to stay out of every answer, not o
 - **C-5.2** An opening made for a named model provider sees a confidential repository whose row names that provider, and reads and writes it as any other; its state still says it is confidential. Every other confidential part stays as C-5.1 says.
 - **C-5.3** A repository may list repositories of its own in a `drawers.yaml` at its root. They read as repositories of the memory, each named after it, numbered apart, committed in its history, and they follow it in everything: kept apart, open, present or not on this machine.
 
+- **C-5.4** An opening made for a list of repositories sees those and no other: a piece, a person, a tag or a journal page of another is not read, not listed, not found by a search and not counted, as C-5.1 says of what is confidential. It writes only in the repositories its list of writing names, all it sees when that list is not given. The list gives no right to what is confidential.
+
 ## 6. An opening for reading
 
 We want a folder to be read without a trace, so that a question is safe on a person's real folder.
