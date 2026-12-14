@@ -542,6 +542,7 @@ fn drawer_inside(store: &mut Store, parent: &RepoRow, name: &str, about: &str, a
 /// its row's name.
 fn target(store: &Store, name: &str) -> Result<(Option<String>, String), StoreError> {
     let name = name.trim();
+    filing::held_name(store, name)?;
     if name.eq_ignore_ascii_case(CONFIDENTIAL) {
         return Err(StoreError::Confidential(name.to_string()));
     }

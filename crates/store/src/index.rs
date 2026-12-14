@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::check::Finding;
 use crate::config::StoreConfig;
 use crate::error::StoreError;
+use crate::held::Held;
 use crate::ids::{self, PieceId};
 use crate::layer::Layer;
 use crate::links::Ref;
@@ -158,13 +159,15 @@ pub(crate) fn io_error(path: &Path, e: std::io::Error) -> StoreError {
     StoreError::Io(format!("{}: {e}", path.display()))
 }
 
-/// Walk the folder and build the index.
-pub(crate) fn scan(root: &Path, config: &StoreConfig, access: Access) -> Result<Scan, StoreError> {
+/// Walk the folder and build the index; a piece of a repository the opening's list leaves out is
+/// never read, its number only counted, as a confidential one's.
+pub(crate) fn scan(root: &Path, config: &StoreConfig, access: Access, held: Option<&Held>) -> Result<Scan, StoreError> {
     let mut files = Vec::new();
     walk(root, "", 0, &mut files)?;
     files.sort();
     let mut scan = Scan::default();
     let mut found: Vec<(Entry, Piece, String)> = Vec::new();
+    let mut held_out: BTreeSet<PieceId> = BTreeSet::new();
     for rel in files {
         if proposal_stem(&rel, config).is_some() {
             scan.proposals.push(rel);
@@ -178,6 +181,10 @@ pub(crate) fn scan(root: &Path, config: &StoreConfig, access: Access) -> Result<
         };
         if let Some(id) = ids::from_path(&rel, &config.archive) {
             scan.index.count(&id, &rel, config);
+        }
+        if held.is_some_and(|h| !h.sees_path(config, &rel)) {
+            held_out.extend(ids::from_path(&rel, &config.archive));
+            continue;
         }
         if access == Access::Free && slice::is_gated(&rel, config) {
             let id = ids::from_path(&rel, &config.archive);
@@ -200,6 +207,9 @@ pub(crate) fn scan(root: &Path, config: &StoreConfig, access: Access) -> Result<
         }
     }
     keep_unique(&mut scan, found, config);
+    // A number or a name of a repository left out is hidden, unless a piece seen carries it too.
+    let seen: BTreeSet<PieceId> = scan.index.entries.iter().map(|e| e.id.clone()).collect();
+    scan.index.hidden.extend(held_out.into_iter().filter(|id| !seen.contains(id)));
     Ok(scan)
 }
 

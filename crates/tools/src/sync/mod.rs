@@ -12,10 +12,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lorisse_store::remote::{git_in, Signed};
-use lorisse_store::{Since, StoreConfig, CONFIG_FILE};
+use lorisse_store::{RepoState, Since, StoreConfig, CONFIG_FILE};
 
 use crate::json::Json;
-use crate::shared::{counted, root, Answer, Memory};
+use crate::shared::{counted, held, root, Answer, Memory};
 
 pub(crate) use steps::Outcome;
 
@@ -68,14 +68,29 @@ pub(crate) struct Folder {
 pub(crate) fn repos(root: &Path) -> Result<(Folder, Vec<(Repo, Option<Outcome>)>), String> {
     let memory = Memory::open(root)?;
     let config = memory.store.config().clone();
+    let states = memory.store.repos();
     let mut out = Vec::new();
     let mut rows = Vec::new();
-    for state in memory.store.repos() {
-        let hidden = state.confidential && !state.open;
+    for state in &states {
+        let hidden = (state.confidential && !state.open) || state.held_out;
         let name = if hidden { HIDDEN.to_string() } else { state.name.clone() };
         let at_root = state.folder == ".";
         if !at_root {
             rows.push((state.folder.clone(), name.clone(), hidden));
+        }
+        // Held: a repository left out is never named; one it sees but does not write in, or
+        // whose history holds one it does not write in, is said and left as it is.
+        if state.held_out {
+            continue;
+        }
+        let history = (at_root || state.git) && state.present;
+        if let (Some(held), true) = (memory.store.held(), history) {
+            let shares = state.git && sharing(&states, state).any(|s| !held.writes(&s.name));
+            if !held.writes(&state.name) || shares {
+                let repo = Repo { name, dir: root.join(&state.folder), outer: String::new(), hidden };
+                out.push((repo, Some(Outcome::Held(held.writes(&state.name)))));
+                continue;
+            }
         }
         let (dir, outer) = match at_root {
             true => (root.to_path_buf(), String::new()),
@@ -95,6 +110,24 @@ pub(crate) fn repos(root: &Path) -> Result<(Folder, Vec<(Repo, Option<Outcome>)>
         }
     }
     Ok((Folder { config, root_name: memory.root_name.clone(), rows }, out))
+}
+
+/// The repositories whose files the history of `of` holds: those without a history of their own
+/// at the root's for the root, those inside it without one for a repository.
+fn sharing<'a>(states: &'a [RepoState], of: &'a RepoState) -> impl Iterator<Item = &'a RepoState> {
+    let git_of = |name: &str| states.iter().any(|s| s.name == name && s.git);
+    let at_root = of.folder == ".";
+    states.iter().filter(move |s| {
+        if s.folder == "." || s.git {
+            return false;
+        }
+        match (&s.parent, at_root) {
+            (Some(parent), true) => !git_of(parent),
+            (None, true) => true,
+            (Some(parent), false) => *parent == of.name,
+            (None, false) => false,
+        }
+    })
 }
 
 /// Every repository brought in step, each with its outcome.
@@ -124,6 +157,9 @@ pub fn call(args: Option<&Json>) -> Answer {
         Some(_) => return Answer::error(EXPECTED.to_string()),
     };
     let mut lines = Vec::new();
+    if auto.is_some() && held::is_held() {
+        return Answer::error(held::never("changes the sync's setting"));
+    }
     if let Some(on) = auto {
         match set_auto(&root, on) {
             Ok(said) => lines.push(said),
@@ -314,7 +350,11 @@ pub(crate) fn arrived_paragraph(outcomes: &[(String, Outcome)]) -> Option<String
 
 /// What `undo` says instead, when the change it would take back is a sync.
 pub(crate) fn undo_stops(memory: &Memory, change: Option<&str>) -> Option<&'static str> {
-    let commits = memory.store.lorisse_commits(&Since::All).ok()?;
+    let mut commits = memory.store.lorisse_commits(&Since::All).ok()?;
+    // Held, a change it may not take back is as if it was never made.
+    if memory.store.held().is_some() {
+        commits.retain(|c| memory.store.may_undo(&c.id));
+    }
     let stops = match change.map(str::trim).filter(|c| !c.is_empty()) {
         None => commits
             .iter()

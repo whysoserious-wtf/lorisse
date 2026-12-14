@@ -17,7 +17,7 @@ use std::path::Path;
 use lorisse_store::{Entry, Layer};
 
 use crate::reading::folder;
-use crate::shared::{counted, retired, root, seen, Answer, Memory, DATA_LINE};
+use crate::shared::{counted, held, retired, root, seen, Answer, Memory, DATA_LINE};
 use crate::sync;
 
 /// The person's own page at the root of the memory folder, given whole by `plop`.
@@ -28,6 +28,12 @@ pub const INTRO_LINE: &str = "The page below is the person's own word on how Lor
 
 /// The line before the plugin's own intro, when the person has written none.
 pub const NO_INTRO_LINE: &str = "The person has written no intro.md at the root of their memory folder yet: below is the plugin's own.";
+
+/// The line before the intros of a held start: the listed repositories' own, never the folder's.
+pub const HELD_INTRO_LINE: &str = "This start of Lorisse is held to some repositories: below is the own word of each listed one that has an intro, never the memory folder's own.";
+
+/// The line before the plugin's own intro, on a held start whose listed repositories have none.
+pub const HELD_NO_INTRO_LINE: &str = "This start of Lorisse is held to some repositories, and none of them has an intro of its own: below is the plugin's own; the memory folder's own intro is not given.";
 
 /// The plugin's own intro.
 const PLUGIN_INTRO: &str = "Lorisse keeps the person's memory in plain files in their memory folder. \
@@ -76,23 +82,37 @@ pub fn plop() -> Answer {
         Err(said) => return Answer::error(said),
     };
     let mut lines = Vec::new();
-    match fs::read_to_string(root.join(INTRO_FILE)) {
-        Ok(intro) => {
+    let intros = memory.repo_intros(&root);
+    match (held::is_held(), fs::read_to_string(root.join(INTRO_FILE))) {
+        // Held: the intro of a listed repository, never the folder's own.
+        (true, _) if !intros.is_empty() => {
+            lines.push(HELD_INTRO_LINE.to_string());
+            lines.extend(intros.into_iter().skip(1));
+        }
+        (true, _) => {
+            lines.push(HELD_NO_INTRO_LINE.to_string());
+            lines.push(PLUGIN_INTRO.to_string());
+        }
+        (false, Ok(intro)) => {
             lines.push(INTRO_LINE.to_string());
             lines.push(intro.trim_end().to_string());
+            lines.extend(intros);
         }
-        Err(_) => {
+        (false, Err(_)) => {
             lines.push(NO_INTRO_LINE.to_string());
             lines.push(PLUGIN_INTRO.to_string());
             lines.push(format!(
                 "To write their own, the person makes the page {INTRO_FILE} at the root of {}: what this memory is for, and how Lorisse should answer.",
                 folder::shown(&root)
             ));
+            lines.extend(intros);
         }
     }
-    lines.extend(memory.repo_intros(&root));
     lines.push(String::new());
     lines.extend(memory.state(&root));
+    if let Some(held) = held::said() {
+        lines.push(held);
+    }
     if !memory.store.is_git() {
         lines.push(NO_HISTORY.to_string());
     }

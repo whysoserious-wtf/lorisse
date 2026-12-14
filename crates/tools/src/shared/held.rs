@@ -1,0 +1,153 @@
+//! A start held to some repositories: the two variables read once, when the program starts, and
+//! never again; what every tool says when the start is shut, and the sentences of a held start.
+//! The limit itself lives in the store's opening (`Store::open_read_held`); nothing of the memory
+//! folder, no setting and no tool argument is read for it.
+
+use std::sync::OnceLock;
+
+use lorisse_store::{Limit, Store, StoreError};
+
+use crate::reading::folder::{self, Folder};
+use crate::shared::{Answer, PROVIDER};
+
+/// The repositories the program sees, by name, separated by commas.
+pub const SEE: &str = "LORISSE_SEE";
+
+/// The repositories, among those it sees, the program writes in; all it sees when not set, none
+/// when set and empty.
+pub const WRITE: &str = "LORISSE_WRITE";
+
+/// What the start says.
+pub(crate) enum Start {
+    /// Neither variable set: not held.
+    Free,
+    /// Held to these lists, as written.
+    Held(Limit),
+    /// Held shut, and why.
+    Shut(String),
+}
+
+static START: OnceLock<Start> = OnceLock::new();
+
+/// The start, read from the process's variables the first time and kept for the program's life.
+pub(crate) fn start() -> &'static Start {
+    START.get_or_init(read)
+}
+
+/// The limit of a held start; `None` when the start is not held, or is shut.
+pub(crate) fn limit() -> Option<&'static Limit> {
+    match start() {
+        Start::Held(limit) => Some(limit),
+        _ => None,
+    }
+}
+
+/// Whether the start is held, shut or not.
+pub(crate) fn is_held() -> bool {
+    !matches!(start(), Start::Free)
+}
+
+/// A variable as it is: `None` when it is not set at all, its text when it is, empty or not.
+fn variable(name: &str) -> Option<String> {
+    std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
+}
+
+/// The names of a list: separated by commas, each trimmed, the blank ones left out.
+fn names(text: &str) -> Vec<String> {
+    text.split(',').map(str::trim).filter(|n| !n.is_empty()).map(String::from).collect()
+}
+
+/// The one sentence of a start held shut.
+fn shut(why: &str) -> String {
+    format!("Lorisse is started held, and {why}: it reads and writes nothing until its start is mended.")
+}
+
+fn read() -> Start {
+    let see = variable(SEE);
+    let write = variable(WRITE);
+    let unreplaced = [(SEE, &see), (WRITE, &write)]
+        .into_iter()
+        .find(|(_, v)| v.as_deref().is_some_and(|t| t.contains("${")));
+    if let Some((name, _)) = unreplaced {
+        return Start::Shut(shut(&format!("{name} holds a value that is not a list of repositories")));
+    }
+    let Some(see) = see else {
+        return match write {
+            None => Start::Free,
+            Some(_) => Start::Shut(shut(&format!("its start names repositories to write in ({WRITE}) and none to see ({SEE})"))),
+        };
+    };
+    let see = names(&see);
+    if see.is_empty() {
+        return Start::Shut(shut(&format!("its start names no repository to see ({SEE} is empty)")));
+    }
+    let write = write.map(|w| names(&w));
+    let outside = write.iter().flatten().find(|w| !see.iter().any(|s| s.eq_ignore_ascii_case(w)));
+    if let Some(name) = outside {
+        return Start::Shut(shut(&format!(
+            "its start names {name} to write in, which is not among the repositories it sees"
+        )));
+    }
+    Start::Held(Limit { see, write })
+}
+
+/// What a tool answers instead of its own answer: the start held shut, or held to a list the
+/// memory folder found cannot hold; `None` otherwise, and when no memory folder is found.
+pub(crate) fn gate() -> Option<Answer> {
+    let limit = match start() {
+        Start::Free => return None,
+        Start::Shut(said) => return Some(Answer::error(said.clone())),
+        Start::Held(limit) => limit,
+    };
+    let Folder::At(root, _) = folder::find() else { return None };
+    match Store::check_limit(&root, PROVIDER, limit) {
+        Err(StoreError::Held(why)) => Some(Answer::error(shut(&why))),
+        _ => None,
+    }
+}
+
+/// A list in words: `club`, `club and home`, `a, b and c`.
+fn listed(names: &[String]) -> String {
+    match names.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
+/// What it writes in, in words.
+fn writes_in(limit: &Limit) -> String {
+    match &limit.write {
+        None => "writes in all it sees".to_string(),
+        Some(w) if w.is_empty() => "writes in none".to_string(),
+        Some(w) => format!("writes only in {}", listed(w)),
+    }
+}
+
+/// The line `where` and `plop` give of a held start, so that a check from outside sees the limit;
+/// `None` when the start is not held.
+pub(crate) fn said() -> Option<String> {
+    let limit = limit()?;
+    Some(format!(
+        "This start of Lorisse is held: it sees the repositories {} and no other, and {}; it makes no repository, writes no rule and leaves the sync's setting as it is.",
+        listed(&limit.see),
+        writes_in(limit)
+    ))
+}
+
+/// The one sentence of a write a held start refuses; nothing was written.
+pub(crate) fn refusal() -> String {
+    match limit() {
+        Some(limit) => format!(
+            "This start of Lorisse is held: it sees {} and {}, so nothing was written.",
+            listed(&limit.see),
+            writes_in(limit)
+        ),
+        None => "This start of Lorisse is held, so nothing was written.".to_string(),
+    }
+}
+
+/// The one sentence for what changes the memory's shape or the person's rules: `what` is refused.
+pub(crate) fn never(what: &str) -> String {
+    format!("This start of Lorisse is held, and a held start never {what}: nothing was written.")
+}

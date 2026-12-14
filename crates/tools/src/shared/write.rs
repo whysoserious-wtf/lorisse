@@ -3,7 +3,8 @@
 //! Each opens the memory folder for writing at its call, without the confidential right; under
 //! git it checks that git can commit there and makes at most one commit by Lorisse, through the
 //! store; not under git it writes the files alone. A refusal is one sentence and writes nothing.
-//! With sync automatic, what a call committed is then sent (`sync`).
+//! With sync automatic, what a call committed is then sent (`sync`). On a held start the folder
+//! is opened held, and a write outside it is the one sentence of `held`.
 
 use std::path::Path;
 
@@ -11,7 +12,7 @@ use lorisse_store::{Blocked, Layer, NewMemory, PieceId, Revision, StoreError, Wr
 
 use crate::json::Json;
 use crate::reading::folder;
-use crate::shared::{self, Answer, Found, Memory};
+use crate::shared::{self, held, Answer, Found, Memory};
 use crate::{drawers, files, first_day, keeping, opening, sync, writing};
 
 /// What one writing call asks, its arguments read.
@@ -42,6 +43,13 @@ pub fn call(tool: &str, args: Option<&Json>) -> Answer {
     if let Asked::Change(_, revision) = &asked {
         if revision.is_empty() {
             return Answer::error(keeping::NOTHING_NAMED.to_string());
+        }
+    }
+    if held::is_held() {
+        match &asked {
+            Asked::Drawer(..) => return Answer::error(held::never("makes a repository")),
+            Asked::Rule(..) => return Answer::error(held::never("writes a rule")),
+            _ => {}
         }
     }
     let mut memory = match Memory::writing(&root) {
@@ -246,6 +254,7 @@ fn read_args(tool: &str, args: Option<&Json>) -> Option<Asked> {
 /// The one sentence for a write the store refused; nothing was written.
 pub(crate) fn refused(error: StoreError) -> Answer {
     let said = match error {
+        StoreError::Held(_) => held::refusal(),
         StoreError::Confidential(_) => {
             "Lorisse writes nothing in a confidential part of the memory folder: nothing was written.".to_string()
         }

@@ -5,6 +5,8 @@
 //! person's own remotes: `sync`, and `plop`, which syncs first when sync is automatic.
 //! Each tool is declared read-only, writing, or reaching a remote.
 //! Started with the word `guard`, it is the plugin's guard instead: one tool call judged.
+//! Started with `LORISSE_SEE` (and `LORISSE_WRITE`), every tool is held to those repositories
+//! (`shared::held`), read once here.
 //! Each subject is a folder of its own; what they share is `shared`.
 
 mod drawers;
@@ -50,6 +52,8 @@ fn main() {
         guard();
         return;
     }
+    // The limit of a held start, read once, here, and never again.
+    shared::held::start();
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = stdout.lock();
@@ -126,13 +130,19 @@ fn handle(line: &str) -> Option<String> {
 fn answer(tool: &str, args: Option<&Json>) -> Json {
     let key = if tool == "search" { "text" } else { "piece" };
     let arg = args.and_then(|a| a.get(key)).and_then(Json::as_str);
-    let run = AssertUnwindSafe(|| match tool {
-        "where" => reading::where_is(),
-        "plop" => opening::plop(),
-        "start" => first_day::start(args),
-        "sync" => sync::call(args),
-        "search" | "read" | "links" => reading::call(tool, arg),
-        _ => shared::write::call(tool, args),
+    let run = AssertUnwindSafe(|| {
+        // A start held shut, or held to a list the folder cannot hold: every tool, one sentence.
+        if let Some(shut) = shared::held::gate() {
+            return shut;
+        }
+        match tool {
+            "where" => reading::where_is(),
+            "plop" => opening::plop(),
+            "start" => first_day::start(args),
+            "sync" => sync::call(args),
+            "search" | "read" | "links" => reading::call(tool, arg),
+            _ => shared::write::call(tool, args),
+        }
     });
     let (text, is_error) = match panic::catch_unwind(run) {
         Ok(a) => (a.text, a.is_error),

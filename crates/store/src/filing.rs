@@ -234,6 +234,7 @@ fn unsigned(home: &Home) -> Option<Blocked> {
 /// The repository a write at `rel` commits in, once nothing blocks it; `None` when no git
 /// holds it, the write then made without a commit.
 pub(crate) fn ready(store: &Store, rel: &str) -> Result<Option<Home>, StoreError> {
+    held_write(store, rel)?;
     if let Some(said) = blocked(store) {
         return Err(StoreError::Invalid(said.to_string()));
     }
@@ -249,6 +250,44 @@ pub(crate) fn ready(store: &Store, rel: &str) -> Result<Option<Home>, StoreError
     }
 }
 
+/// Refuse a write at `rel` outside the repositories a held store writes in.
+pub(crate) fn held_write(store: &Store, rel: &str) -> Result<(), StoreError> {
+    match &store.held {
+        Some(held) if !held.writes_path(&store.config, rel) => Err(StoreError::Held(format!(
+            "the repository {} is not one it writes in",
+            held.repo_of(&store.config, rel)
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// Refuse a repository named for a write that a held store does not write in, whether the
+/// folder holds it or not.
+pub(crate) fn held_name(store: &Store, name: &str) -> Result<(), StoreError> {
+    match &store.held {
+        Some(held) if !held.writes(name) => Err(StoreError::Held(format!("the repository {} is not one it writes in", name.trim()))),
+        _ => Ok(()),
+    }
+}
+
+/// Whether every file a commit touched lies in a repository the store writes in; always when it
+/// is not held.
+fn writes_all(store: &Store, home: &Home, files: &[String]) -> bool {
+    match &store.held {
+        Some(held) => files.iter().all(|f| held.writes_path(&store.config, &home.outer(f))),
+        None => true,
+    }
+}
+
+/// Whether Lorisse's commit `id` may be taken back by this store: see [`Store::may_undo`].
+pub(crate) fn reachable(store: &Store, id: &str) -> bool {
+    if store.held.is_none() {
+        return true;
+    }
+    let Some((home, full)) = home_of_commit(store, id) else { return false };
+    git::files_of(&home.dir, &full).is_ok_and(|files| writes_all(store, &home, &files))
+}
+
 /// The root row's name.
 pub(crate) fn root_name(store: &Store) -> String {
     store.repos().first().map(|r| r.name.clone()).unwrap_or_default()
@@ -260,6 +299,7 @@ fn repo_named(store: &Store, name: Option<&str>) -> Result<(Option<String>, Stri
     let Some(name) = name.map(str::trim).filter(|n| !n.is_empty()) else {
         return Ok((None, root));
     };
+    held_name(store, name)?;
     if name.eq_ignore_ascii_case(CONFIDENTIAL) {
         return Err(StoreError::Confidential(name.to_string()));
     }
@@ -358,7 +398,10 @@ pub(crate) fn remember(store: &mut Store, memory: &NewMemory) -> Result<Written,
     let fields = Fields { title: &title, text, kind: &kind, tags: &tags, links: linked, date: None, source: "chat" };
     let (rel, piece) = new_piece(store, folder.as_deref(), &id, fields)?;
     let home = ready(store, &rel)?;
+    // Held, a counter kept in a repository it does not write in is left alone: the piece's own
+    // file carries its number.
     let apart = home.as_ref().and_then(|h| counter_apart(store, h, &id));
+    let apart = apart.filter(|(file, _)| held_write(store, file).is_ok());
     if let Some((file, other)) = &apart {
         refuse_dirty(Some(other), file)?;
     }
@@ -950,13 +993,16 @@ fn chosen(store: &Store, change: Option<&str>) -> Result<Option<(Home, String)>,
     let Some(text) = change.map(str::trim).filter(|c| !c.is_empty()) else {
         for commit in commits.iter().filter(standing) {
             let Some((home, full)) = home_of_commit(store, &commit.id) else { continue };
-            if !confidential_in(store, &home, &git::files_of(&home.dir, &full)?) {
+            let files = git::files_of(&home.dir, &full)?;
+            if !confidential_in(store, &home, &files) && writes_all(store, &home, &files) {
                 return Ok(Some((home, full)));
             }
         }
         return Ok(None);
     };
     if let Some(piece) = PieceId::parse(text) {
+        // Held, a change outside the repositories it writes in is as if it was never made.
+        commits.retain(|c| reachable(store, &c.id));
         let on = |c: &&direct::LorisseCommit| c.ids.iter().any(|i| PieceId::parse(i).as_ref() == Some(&piece));
         return match commits.iter().filter(on).find(standing) {
             Some(commit) => Ok(home_of_commit(store, &commit.id)),
@@ -985,6 +1031,23 @@ fn chosen(store: &Store, change: Option<&str>) -> Result<Option<(Home, String)>,
     Ok(Some((home, full)))
 }
 
+/// Held: the counter each number given keeps its number in, from the root, with its prefix and
+/// number; refused when one is in a repository it does not write in, so a number is never lost.
+fn given_counters(store: &Store, given: &[String]) -> Result<Vec<(String, String, u64)>, StoreError> {
+    let rows = repos::numbered_rows(&store.config);
+    let mut out = Vec::new();
+    for id in given {
+        let Some(PieceId::Numbered { prefix, n }) = PieceId::parse(id) else { continue };
+        let file = match rows.iter().find(|(_, own)| *own == prefix) {
+            Some((folder, _)) => format!("{folder}/{IDS_FILE}"),
+            None => IDS_FILE.to_string(),
+        };
+        held_write(store, &file)?;
+        out.push((file, prefix, n));
+    }
+    Ok(out)
+}
+
 /// Every `ids.json` of the folder, relative to the root.
 fn ids_files(store: &Store) -> Vec<String> {
     let rows = repos::numbered_rows(&store.config);
@@ -1007,7 +1070,13 @@ pub(crate) fn undo(store: &mut Store, change: Option<&str>) -> Result<Option<Und
     if confidential_in(store, &home, &files) {
         return Err(StoreError::Confidential(full.chars().take(7).collect()));
     }
+    if !writes_all(store, &home, &files) {
+        let short: String = full.chars().take(7).collect();
+        return Err(StoreError::Held(format!("{short} changed a repository it does not write in")));
+    }
     let ids_all = ids_files(store);
+    // Held, only the counters of the repositories it writes in are touched.
+    let ids_all: Vec<String> = ids_all.into_iter().filter(|rel| held_write(store, rel).is_ok()).collect();
     let here: Vec<String> = ids_all
         .iter()
         .filter(|rel| repos::home_for_write(store, rel).is_some_and(|h| h.dir == home.dir))
@@ -1049,6 +1118,10 @@ pub(crate) fn undo(store: &mut Store, change: Option<&str>) -> Result<Option<Und
         .map(|id| id.padded(store.config.id_width))
         .collect();
     let numbered = !given.is_empty();
+    let counters = match &store.held {
+        Some(_) => Some(given_counters(store, &given)?),
+        None => None,
+    };
     let mut paths: Vec<PathBuf> = files.iter().map(|f| home.dir.join(f)).collect();
     paths.extend(ids_all.iter().map(|rel| store.root.join(rel)));
     let saved = save(paths);
@@ -1066,8 +1139,13 @@ pub(crate) fn undo(store: &mut Store, change: Option<&str>) -> Result<Option<Und
         return Err(back(e, true));
     }
     if numbered {
-        let mut max = store.index.max.clone();
-        if let Err(e) = index::keep_high(&store.root, &store.config, &mut max) {
+        let kept_high = match &counters {
+            None => index::keep_high(&store.root, &store.config, &mut store.index.max.clone()),
+            Some(list) => list
+                .iter()
+                .try_for_each(|(file, prefix, n)| index::raise_in(&store.root.join(file), prefix, *n).map(|_| ())),
+        };
+        if let Err(e) = kept_high {
             return Err(back(e, true));
         }
         let kept: Vec<&str> = here

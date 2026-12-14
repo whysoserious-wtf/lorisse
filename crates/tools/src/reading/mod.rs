@@ -6,7 +6,7 @@ pub(crate) mod folder;
 
 use lorisse_store::{Entry, Ref, StoreError, Value};
 
-use crate::shared::{as_number, cut, day_of, no_piece, readable, retired, root, Answer, Found, Memory};
+use crate::shared::{as_number, cut, day_of, held, no_piece, readable, retired, root, Answer, Found, Memory};
 use crate::shared::{DATA_LINE, LIMIT, LINE_LIMIT, TEXT_LIMIT, VERSION};
 use folder::Folder;
 
@@ -19,7 +19,10 @@ const ONLY: &str = "This version of Lorisse reads memories, people and tags only
 
 /// `where`: the folder, how it was found, the version.
 pub fn where_is() -> Answer {
-    let version = format!("Lorisse's version: {VERSION}.");
+    let mut version = format!("Lorisse's version: {VERSION}.");
+    if let Some(held) = held::said() {
+        version = format!("{held}\n{version}");
+    }
     match folder::find() {
         Folder::At(path, found) => Answer::ok(format!(
             "Lorisse is here.\nThe memory folder: {}\nFound by: {}.\n{version}",

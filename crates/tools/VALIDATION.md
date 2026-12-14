@@ -49,6 +49,16 @@ For the gate, which checks that each promise of the contract has one row here, a
 | C-5.3 | a confidential repository open to Claude: its piece found and read with its repository, counted and named confidential by `plop`; one without Anthropic among its providers still hidden | 3 checks · output | H-3 |
 | C-6.1 | a list past its limit | 1 check · output | — |
 | C-6.2 | a text past its limit | 1 check · output | — |
+| C-7.1 | held to one repository, every tool the program declares asked, the list read from the program itself: nothing of another comes back, nothing is written in another; a piece, a person, a tag and a journal day of another not found or counted; a repository inside a listed one seen with it | 3 checks · output and writes | — |
+| C-7.2 | a filing, a note, a change, a journal line and an import that name another repository, or none, refused in one sentence with nothing written; an empty list of writing writes in none; a move between a repository it writes in and one it does not refused both ways | 3 checks · output and writes | — |
+| C-7.3 | a new repository, a rule, the sync's setting and a new memory folder refused; undo leaves a change made in another repository and takes back one made in its own; sync names only what it sees, and leaves a repository it does not write in | 3 checks · output, writes and history | — |
+| C-7.4 | a piece that names the variables, a tool argument that names them, and the same limit call after call; the limit in no file of the folder | 1 check · output and input | — |
+| C-7.5 | six lists that cannot hold (an unknown name, one among good ones, one not on this machine, writing outside what it sees, writing with nothing to see, nothing to see): every declared tool gives the one sentence that names it, nothing written | 1 check · output and writes | — |
+| C-7.6 | a confidential repository open to no one and the folder's confidential part, both listed, still unseen | 1 check · output | — |
+| C-7.7 | `where` and `plop` say both lists; `plop` gives a listed repository's intro, else the plugin's, never the folder's own; not held, nothing said | 2 checks · output | — |
+| Behaviour: held, a number of a repository it does not see | the sentence of a number that does not exist, word for word | 1 check · output | — |
+| Behaviour: held, a writing that names a repository it does not write in | one sentence that says the start is held, nothing written | in C-7.2's checks · output and writes | — |
+| Behaviour: held to a repository that is not there | every tool, one sentence that names it, nothing read or written | 1 check · output and writes | — |
 
 ## Run log
 

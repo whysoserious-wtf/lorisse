@@ -1,5 +1,6 @@
 # What is new, one entry a version, newest first: "<version>: <one or two sentences>", in plain words for someone who does not code.
 # An ability that changes what leaves the machine, or what Lorisse does without being asked, says "off until the person says yes" and the tool that turns it on.
+0.13.0: Lorisse can be started held to some drawers, for an agent that must see only those: it reads and files there and nowhere else, whatever it is told. Nothing changes for your own conversations.
 0.12.2: What you file from a session of the Claude app's cloud now reaches your other machines by itself: it is sent to your repository's main branch, not left on the session's own.
 0.12.1: In a session of the Claude app's cloud, Lorisse now finds the memory when the app copies its repository one folder below the place the session starts.
 0.12.0: Lorisse can also run in a session opened in the Claude app's cloud, from a phone for instance, when the memory is kept in a repository of the person's on GitHub. Nothing changes on this computer; it is new and still being tried.

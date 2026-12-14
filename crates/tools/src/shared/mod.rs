@@ -2,6 +2,7 @@
 //! call, the folder opened at the call without the confidential right but for a repository
 //! open to Claude; `write` holds the writing call every writing tool goes through.
 
+pub(crate) mod held;
 pub(crate) mod write;
 
 use std::path::{Path, PathBuf};
@@ -98,9 +99,10 @@ pub(crate) enum Found {
     Nothing,
 }
 
-/// A repository Claude sees: on this machine, and not confidential unless open to Claude.
+/// A repository Claude sees: on this machine, not confidential unless open to Claude, and not
+/// left out of a held start's list.
 pub(crate) fn seen(repo: &RepoState) -> bool {
-    (!repo.confidential || repo.open) && repo.present
+    (!repo.confidential || repo.open) && repo.present && !repo.held_out
 }
 
 pub(crate) fn readable(layer: Layer) -> bool {
@@ -145,14 +147,22 @@ pub(crate) fn no_piece(id: &str) -> String {
 }
 
 impl Memory {
-    /// The folder opened for reading: nothing written, no program started.
+    /// The folder opened for reading: nothing written, no program started; held to the start's
+    /// list when it names one.
     pub(crate) fn open(root: &Path) -> Result<Memory, String> {
-        Memory::of(Store::open_read_for(root, Access::Free, PROVIDER))
+        Memory::of(match held::limit() {
+            Some(limit) => Store::open_read_held(root, Access::Free, PROVIDER, limit),
+            None => Store::open_read_for(root, Access::Free, PROVIDER),
+        })
     }
 
-    /// The folder opened for the writing tools: nothing written by the opening itself.
+    /// The folder opened for the writing tools: nothing written by the opening itself; held to
+    /// the start's list when it names one.
     pub(crate) fn writing(root: &Path) -> Result<Memory, String> {
-        Memory::of(Store::open_write_for(root, Access::Free, PROVIDER))
+        Memory::of(match held::limit() {
+            Some(limit) => Store::open_write_held(root, Access::Free, PROVIDER, limit),
+            None => Store::open_write_for(root, Access::Free, PROVIDER),
+        })
     }
 
     fn of(opened: Result<Store, StoreError>) -> Result<Memory, String> {
@@ -160,6 +170,9 @@ impl Memory {
             StoreError::Config(said) => {
                 format!("The memory folder's settings cannot be read: {said}.")
             }
+            StoreError::Held(why) => format!(
+                "Lorisse is started held, and {why}: it reads and writes nothing until its start is mended."
+            ),
             other => format!("The memory folder cannot be read: {other}."),
         })?;
         let repos = store.repos();

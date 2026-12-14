@@ -54,6 +54,10 @@ pub enum StoreError {
     /// A writing call on a store opened for reading; names the call.
     #[error("read only: {0} is refused, this store was opened for reading")]
     ReadOnly(String),
+    /// The opening is held to a list of repositories: a list that cannot hold, or a write
+    /// outside the repositories it writes in; names what.
+    #[error("held: {0}")]
+    Held(String),
 }
 
 // =============================================================================

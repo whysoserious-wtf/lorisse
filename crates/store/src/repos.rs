@@ -101,6 +101,8 @@ pub struct RepoState {
     pub git: bool,
     /// The name of the repository it is inside, when its row is in that one's own settings.
     pub parent: Option<String>,
+    /// The opening was made for a list of repositories that leaves this one out: not seen.
+    pub held_out: bool,
 }
 
 // =============================================================================
@@ -249,6 +251,17 @@ fn machine() -> String {
     name.unwrap_or_default()
 }
 
+/// Whether a row is listed for this machine: no `machines`, or this machine among them.
+pub(crate) fn listed_here(row: &RepoRow) -> bool {
+    let this = machine().to_lowercase();
+    row.machines.is_empty() || row.machines.iter().any(|m| m.to_lowercase() == this)
+}
+
+/// The root's name: its row's, else the data folder's own name.
+pub(crate) fn root_name_of(config: &StoreConfig, root: &Path) -> String {
+    root_row(config, root).name.trim().to_string()
+}
+
 /// The root, then every listed row, then the alias when its folder is there.
 pub(crate) fn states(store: &Store) -> Vec<RepoState> {
     let config = &store.config;
@@ -273,7 +286,9 @@ pub(crate) fn states(store: &Store) -> Vec<RepoState> {
         .map(|row| {
             let dir = store.root.join(&row.folder);
             let open = store.opened.contains(&row.name);
+            let held_out = store.held.as_ref().is_some_and(|h| !h.sees(&row.name));
             RepoState {
+                held_out,
                 parent: parent_name(&row.parent),
                 open,
                 here: row.machines.is_empty()

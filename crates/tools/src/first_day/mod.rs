@@ -12,7 +12,7 @@ use lorisse_store::{Dated, CONFIG_FILE, IDS_FILE};
 use crate::json::Json;
 use crate::opening::INTRO_FILE;
 use crate::reading::folder::{self, Folder};
-use crate::shared::{Answer, Memory, DATA_LINE};
+use crate::shared::{held, Answer, Memory, DATA_LINE};
 
 /// The memory folder's name in the home folder, when no place is named.
 pub const FOLDER_NAME: &str = "Lorisse";
@@ -183,6 +183,9 @@ pub fn start(args: Option<&Json>) -> Answer {
     let Ok(asked) = read() else {
         return Answer::error(START_EXPECTED.to_string());
     };
+    if held::is_held() {
+        return Answer::error(held::never("makes a memory folder"));
+    }
     if let Folder::At(path, found) = folder::find() {
         return Answer::ok(format!(
             "This machine already has a memory folder: {}, found by {}; nothing was made.",
@@ -407,6 +410,7 @@ pub fn import(memory: &mut Memory, text: &str) -> Answer {
     } else {
         let done = match memory.store.import(&read.memories) {
             Ok(done) => done,
+            Err(lorisse_store::StoreError::Held(_)) => return Answer::error(held::refusal()),
             Err(e) => return Answer::error(format!("Nothing was written: {}.", e.to_string().trim_end_matches('.'))),
         };
         let count = counted(done.ids.len(), "memory", "memories");

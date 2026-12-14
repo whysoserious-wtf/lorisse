@@ -14,12 +14,12 @@ What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
 
 ```text
 crates/tools/
-├── Cargo.toml        the program `lorisse`, version 0.12.2; the store and the guard, nothing else
+├── Cargo.toml        the program `lorisse`, version 0.13.0; the store and the guard, nothing else
 ├── launcher.sh       copied by the build to `plugin/server/lorisse`: starts the program built for the machine
 ├── src/
 │   ├── main.rs       the protocol, the list of the tools with their declarations, the guard mode
 │   ├── json.rs       a small JSON value, parser and writer, the standard library only
-│   ├── shared/       the answer's shape, the limits, the memory folder opened at a call; write.rs, the writing call
+│   ├── shared/       the answer's shape, the limits, the memory folder opened at a call; write.rs, the writing call; held.rs, a held start
 │   ├── reading/      where, search, read, links; folder.rs, the memory folder found
 │   ├── opening/      plop, what is new since this machine last heard, and the instructions at the connection
 │   ├── writing/      remember, note, link, undo
@@ -50,6 +50,23 @@ the Claude app ─▶ main.rs ─▶ the subject's tool ─▶ shared (the folde
 cargo build --offline -p lorisse
 cargo test --offline -p lorisse
 ```
+
+## A held start
+
+For an agent that reads what comes from outside, or that serves one subject only: the program started with two variables is held to the repositories they name (theme 7 of the contract). They are read once, when the program starts, never from the memory folder, a setting or a tool's argument.
+
+- `LORISSE_SEE`: the repositories it sees, by name, separated by commas; a repository inside another is `<the repository>/<its name>`, and one inside a listed one is seen with it.
+- `LORISSE_WRITE`: among those, the ones it writes in. Not set: all it sees. Set and empty: none.
+- Neither set: not held, nothing changes. `LORISSE_WRITE` without `LORISSE_SEE`, `LORISSE_SEE` empty, a name the folder does not hold or that is not on this machine, a name to write in that is not among those it sees: held shut, every tool answers one sentence that names it.
+- Held, `drawer`, `rule`, `start` and `sync` with `auto` are refused; `sync` leaves a repository it does not write in, and one whose history also holds a repository it does not write in.
+
+A runner's start line, the folder given as the plugin's setting would give it:
+
+```text
+LORISSE_MEMORY_FOLDER=/home/me/Lorisse LORISSE_SEE=cellar LORISSE_WRITE=cellar lorisse
+```
+
+On Windows, the runner sets the three variables for the process it starts (`ProcessStartInfo.Environment`, or `$env:` in the script that starts it), never in the person's own environment.
 
 ## Chosen, not promised
 

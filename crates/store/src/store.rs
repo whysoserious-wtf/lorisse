@@ -21,6 +21,7 @@ use crate::error::StoreError;
 use crate::filing::{self, Attached, Blocked, Dated, Imported, Journaled, NewMemory, Revised, Revision, Undone, Written};
 use crate::flags::Flags;
 use crate::git;
+use crate::held::{self, Held, Limit};
 use crate::ids::PieceId;
 use crate::inbox::{self, Proposal, Source};
 use crate::index::{self, Entry, Index, io_error};
@@ -80,6 +81,8 @@ pub struct Store {
     pub(crate) problems: Vec<Finding>,
     /// The confidential rows open to the model provider the store was opened for, by name.
     pub(crate) opened: Vec<String>,
+    /// Opened for a list of repositories: those it sees and those it writes in.
+    pub(crate) held: Option<Held>,
 }
 
 impl Store {
@@ -133,6 +136,50 @@ impl Store {
         let mut store = open_reading(root, access, Some(provider))?;
         store.read_only = false;
         Ok(store)
+    }
+
+    /// Open for reading as [`Store::open_read_for`], held to the repositories `limit` names: a
+    /// piece of any other is hidden, and a confidential one not open to `provider` stays so.
+    ///
+    /// # Errors
+    /// As [`Store::open_read`]; [`StoreError::Held`] for a list that names a repository the folder
+    /// does not hold or that is not on this machine, none to see, or one to write in not seen.
+    pub fn open_read_held(root: &Path, access: Access, provider: &str, limit: &Limit) -> Result<Store, StoreError> {
+        open_held(root, access, provider, limit)
+    }
+
+    /// Open for the plugin's writing calls as [`Store::open_write_for`], held as
+    /// [`Store::open_read_held`]: every write lands in a repository its list of writing names,
+    /// else it is refused with [`StoreError::Held`]; no repository is made, no setting written.
+    ///
+    /// # Errors
+    /// As [`Store::open_read_held`].
+    pub fn open_write_held(root: &Path, access: Access, provider: &str, limit: &Limit) -> Result<Store, StoreError> {
+        let mut store = open_held(root, access, provider, limit)?;
+        store.read_only = false;
+        Ok(store)
+    }
+
+    /// The limit checked against the folder's settings alone, nothing indexed: the names as the
+    /// rows carry them.
+    ///
+    /// # Errors
+    /// As [`Store::open_read_held`].
+    pub fn check_limit(root: &Path, provider: &str, limit: &Limit) -> Result<Held, StoreError> {
+        let mut config = StoreConfig::load(root)?;
+        repos::open_rows(&mut config, provider);
+        held::check(&config, root, limit)
+    }
+
+    /// The lists the store was opened for; `None` when it is not held.
+    pub fn held(&self) -> Option<&Held> {
+        self.held.as_ref()
+    }
+
+    /// Whether Lorisse's commit `commit` may be taken back here: always, unless the store is held
+    /// and the commit touches a repository it does not write in, or names no commit.
+    pub fn may_undo(&self, commit: &str) -> bool {
+        filing::reachable(self, commit)
     }
 
     /// What stops the plugin's writing calls here, checked before anything is touched: no git
@@ -233,6 +280,7 @@ impl Store {
     /// Lorisse cannot add a line to, a blocked write); [`StoreError::Git`], the folder as it was.
     pub fn drawer(&mut self, name: &str, about: &str, apart: bool) -> Result<Drawn, StoreError> {
         self.writable("drawer")?;
+        self.unheld("a new repository")?;
         drawers::drawer(self, name, about, apart, None)
     }
 
@@ -244,6 +292,7 @@ impl Store {
     /// As [`Store::drawer`]; [`StoreError::Invalid`] (not there, not here, itself inside another).
     pub fn drawer_in(&mut self, name: &str, about: &str, apart: bool, inside: Option<&str>) -> Result<Drawn, StoreError> {
         self.writable("drawer")?;
+        self.unheld("a new repository")?;
         drawers::drawer(self, name, about, apart, inside)
     }
 
@@ -266,6 +315,7 @@ impl Store {
     /// [`StoreError::Git`] when the commit fails, the file then as it was.
     pub fn write_setting(&mut self, file: &str, text: &str, subject: &str) -> Result<Option<String>, StoreError> {
         self.writable("write_setting")?;
+        self.unheld(file)?;
         filing::setting(self, file, text, subject)
     }
 
@@ -663,10 +713,18 @@ impl Store {
             false => Ok(()),
         }
     }
+
+    /// Refuse what changes the memory's shape or the person's rules on a held store.
+    fn unheld(&self, what: &str) -> Result<(), StoreError> {
+        match self.held {
+            Some(_) => Err(StoreError::Held(format!("{what} is never written by a held opening"))),
+            None => Ok(()),
+        }
+    }
 }
 
 fn rebuild(store: &mut Store) -> Result<usize, StoreError> {
-    let scan = index::scan(&store.root, &store.config, store.access)?;
+    let scan = index::scan(&store.root, &store.config, store.access, store.held.as_ref())?;
     store.index = scan.index;
     store.problems = scan.problems;
     index::keep_high(&store.root, &store.config, &mut store.index.max)?;
@@ -675,7 +733,7 @@ fn rebuild(store: &mut Store) -> Result<usize, StoreError> {
 }
 
 fn check_folder(store: &Store) -> Result<Report, StoreError> {
-    let scan = index::scan(&store.root, &store.config, store.access)?;
+    let scan = index::scan(&store.root, &store.config, store.access, store.held.as_ref())?;
     let commits = match store.read_only {
         true => Vec::new(),
         false => direct::findings(store, &scan),
@@ -694,6 +752,7 @@ fn open_store(root: &Path, access: Access) -> Result<Store, StoreError> {
         read_only: false,
         problems: Vec::new(),
         opened: Vec::new(),
+        held: None,
     };
     repos::ignore_rows(&store);
     store.rebuild_index()?;
@@ -701,12 +760,24 @@ fn open_store(root: &Path, access: Access) -> Result<Store, StoreError> {
 }
 
 fn open_reading(root: &Path, access: Access, provider: Option<&str>) -> Result<Store, StoreError> {
+    open_limited(root, access, provider, None)
+}
+
+fn open_held(root: &Path, access: Access, provider: &str, limit: &Limit) -> Result<Store, StoreError> {
+    open_limited(root, access, Some(provider), Some(limit))
+}
+
+fn open_limited(root: &Path, access: Access, provider: Option<&str>, limit: Option<&Limit>) -> Result<Store, StoreError> {
     if !root.is_dir() {
         return Err(StoreError::Io(format!("{}: not a folder", root.display())));
     }
     let mut config = StoreConfig::load(root)?;
     let opened = provider.map(|p| repos::open_rows(&mut config, p)).unwrap_or_default();
-    let scan = index::scan(root, &config, access)?;
+    let held = match limit {
+        Some(limit) => Some(held::check(&config, root, limit)?),
+        None => None,
+    };
+    let scan = index::scan(root, &config, access, held.as_ref())?;
     let mut index = scan.index;
     index::read_high(root, &config, &mut index.max);
     Ok(Store {
@@ -717,6 +788,7 @@ fn open_reading(root: &Path, access: Access, provider: Option<&str>) -> Result<S
         read_only: true,
         problems: scan.problems,
         opened,
+        held,
     })
 }
 

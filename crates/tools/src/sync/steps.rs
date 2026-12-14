@@ -34,6 +34,9 @@ pub(crate) enum Outcome {
     GivenUp(Vec<String>),
     /// Stopped before anything was written, and why.
     Stopped(String),
+    /// Left as it is by a held start: `true` when it writes there but the history also holds a
+    /// repository it does not write in, `false` when it does not write there.
+    Held(bool),
 }
 
 /// What arrived and what left.
@@ -381,6 +384,8 @@ impl Outcome {
                 listed(files)
             ),
             Outcome::Stopped(why) => format!("stopped, {why}; nothing was changed here."),
+            Outcome::Held(true) => "not synced: this start of Lorisse is held, and this history also holds repositories it does not write in; it is left as it is.".to_string(),
+            Outcome::Held(false) => "not synced: this start of Lorisse is held and does not write in it; it is left as it is.".to_string(),
         };
         format!("- {name}: {said}")
     }

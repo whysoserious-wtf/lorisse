@@ -17,6 +17,11 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 pub const SETTING: &str = "LORISSE_MEMORY_FOLDER";
 pub const PROJECT: &str = "CLAUDE_PROJECT_DIR";
 
+/// The variables of a held start; removed unless a test gives them, so a run is never held by
+/// the shell it was started from.
+pub const SEE: &str = "LORISSE_SEE";
+pub const WRITE: &str = "LORISSE_WRITE";
+
 /// The home folder the program takes; every run gets one of the test's own, never the real one.
 pub const HOME: &str = "LORISSE_HOME";
 
@@ -37,6 +42,7 @@ pub fn program(env: &[(&str, &str)], cwd: Option<&Path>) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_lorisse"));
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env_remove(SETTING).env_remove(PROJECT).env_remove("CLAUDE_PLUGIN_OPTION_MEMORY_FOLDER");
+    cmd.env_remove(SEE).env_remove(WRITE);
     cmd.env(HOME, no_home());
     for (k, v) in env {
         cmd.env(k, v);
