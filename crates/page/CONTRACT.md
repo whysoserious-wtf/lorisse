@@ -52,7 +52,17 @@ We want the program to add no door: it answers where it was told to, to its own 
 - **C-6.3** It answers its page and a sentence, and nothing else: any other request gets the answer for a thing that is not there, and a request over the size set is refused.
 - **C-6.4** It keeps nothing: no file is written, and no sentence nor answer is logged.
 
-## 7. Behaviour
+## 7. The voice
+
+We want the person to speak instead of typing, with one large button, and to see what was understood before it counts. The sound goes to an engine of theirs, through a script, as a sentence goes to the agent.
+
+- **C-7.1** With a script to hear named at its start, the page shows one large button beside the line to write in. Without it there is no button, and nothing of the voice.
+- **C-7.2** The button records from one touch to the next, and stops by itself after one minute. The page shows that it is recording, and that it is waiting for the text.
+- **C-7.3** The sound is given to the hearing script as its input, in one plain format the page makes itself; what the script prints lands in the line to write in, after what is already there. It is never sent by itself: the person sends it, or corrects it first.
+- **C-7.4** A hearing script that says the voice is not the person's gives one line that says so, and nothing lands in the line. Any other failure, or a script past its time, gives one line too; the line to write in still works.
+- **C-7.5** A sound is taken only from the page the program served, as a sentence is (C-6.2), up to a size of its own. The program keeps no sound: none is written, none is logged.
+
+## 8. Behaviour
 
 | Situation | Reaction |
 |---|---|
@@ -61,13 +71,14 @@ We want the program to add no door: it answers where it was told to, to its own 
 | a sentence while another runs | one line that says to wait; nothing is run |
 | the script ends on an error, or is stopped for its time | one line that says so; the conversation can go on |
 | a request from another page, or for another path | refused; nothing is run |
+| the button touched while the browser refuses the microphone | one line that says so; the line to write in still works |
+| a sound while another is being heard | one line that says to wait; nothing is run |
 
-## 8. Wanted, not promised yet
+## 9. Wanted, not promised yet
 
 - the answer shown as it comes
-- the person's voice, through an engine of theirs, seen as text before it is sent
 - a part of the page the script can draw in
 
-## 9. Non-goals
+## 10. Non-goals
 
 - an account, a password, several people: one person, one page, behind a network that is theirs
