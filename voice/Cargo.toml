@@ -1,0 +1,19 @@
+[workspace]
+
+[package]
+name = "lorisse-voice"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A sound in, the text heard and whose voice it is out, on the person's own machine."
+
+[features]
+default = ["engines"]
+# The real engines: the speech model, the voice print, the microphone for `teach`.
+engines = ["dep:whisper-rs", "dep:sherpa-rs", "dep:cpal"]
+
+[dependencies]
+hound = "3.5.1"
+whisper-rs = { version = "0.16.0", features = ["cuda"], optional = true }
+sherpa-rs = { version = "0.6.8", default-features = false, features = ["download-binaries"], optional = true }
+cpal = { version = "0.18.2", optional = true }
