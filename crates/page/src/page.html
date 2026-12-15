@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="page-token" content="{{TOKEN}}">
+<title>{{TITLE}}</title>
+<style>
+:root { --bg: #fafaf7; --fg: #1d1d1b; --muted: #6b6a64; --mine: #ebe9e2; --line: #d7d5cd; --failed: #9e2f1f; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161615; --fg: #ecebe6; --muted: #9b9990; --mine: #2a2a27; --line: #3b3a36; --failed: #e28672; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--fg);
+  font: 19px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  display: flex; flex-direction: column; height: 100vh; height: 100dvh;
+  max-width: 46rem; margin: 0 auto;
+}
+header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem 1rem; border-bottom: 1px solid var(--line); }
+h1 { font-size: 1.2rem; font-weight: 600; margin: 0; }
+main { flex: 1; overflow-y: auto; padding: 1rem; }
+.said { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 1rem; padding: .6rem .8rem; border-radius: .6rem; }
+.mine { background: var(--mine); margin-left: 12%; }
+.failed { color: var(--failed); }
+#waiting { color: var(--muted); font-style: italic; padding: 0 1rem .5rem; margin: 0; }
+footer { display: flex; gap: .5rem; align-items: flex-end; padding: .7rem 1rem; border-top: 1px solid var(--line); }
+textarea {
+  flex: 1; font: inherit; color: inherit; background: transparent; resize: none;
+  border: 1px solid var(--line); border-radius: .6rem; padding: .5rem .7rem; min-height: 3rem; max-height: 40vh;
+}
+button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: .6rem; padding: .45rem .9rem; }
+button:disabled, textarea:disabled { opacity: .5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{TITLE}}</h1>
+  <button id="new" type="button">New conversation</button>
+</header>
+<main id="log" aria-live="polite"></main>
+<p id="waiting" hidden>The agent is answering…</p>
+<footer>
+  <textarea id="field" rows="2" aria-label="Your sentence" placeholder="Write here"></textarea>
+  <button id="send" type="button">Send</button>
+</footer>
+<script>
+"use strict";
+const token = document.querySelector('meta[name="page-token"]').content;
+const log = document.getElementById("log");
+const field = document.getElementById("field");
+const sendButton = document.getElementById("send");
+const newButton = document.getElementById("new");
+const waiting = document.getElementById("waiting");
+let conversation = null;
+let first = true;
+let running = false;
+
+// Every line of the conversation is put in as text, never as HTML.
+function show(kind, text) {
+  const line = document.createElement("p");
+  line.className = "said " + kind;
+  line.textContent = text;
+  log.appendChild(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+function setRunning(on) {
+  running = on;
+  field.disabled = on;
+  sendButton.disabled = on;
+  newButton.disabled = on;
+  waiting.hidden = !on;
+}
+
+function post(path, body, headers) {
+  return fetch(path, {
+    method: "POST",
+    headers: Object.assign({ "X-Page-Token": token }, headers || {}),
+    body: body,
+    cache: "no-store",
+  });
+}
+
+async function begin() {
+  const reply = await post("/new", "");
+  const text = (await reply.text()).trim();
+  if (!reply.ok) {
+    show("failed", text);
+    return false;
+  }
+  conversation = text;
+  first = true;
+  return true;
+}
+
+async function say() {
+  const sentence = field.value;
+  if (running || sentence.trim() === "") return;
+  setRunning(true);
+  try {
+    if (conversation === null && !(await begin())) return;
+    show("mine", sentence);
+    field.value = "";
+    const reply = await post("/say", sentence, {
+      "Content-Type": "text/plain; charset=utf-8",
+      "X-Conversation": conversation,
+      "X-First": first ? "yes" : "no",
+    });
+    const text = await reply.text();
+    if (reply.status === 200 || reply.status === 502 || reply.status === 504) first = false;
+    if (reply.ok) show("answer", text);
+    else show("failed", text.trim());
+  } catch (error) {
+    show("failed", "The page could not reach the program.");
+  } finally {
+    setRunning(false);
+    field.focus();
+  }
+}
+
+sendButton.addEventListener("click", say);
+field.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    say();
+  }
+});
+newButton.addEventListener("click", () => {
+  if (running) return;
+  conversation = null;
+  first = true;
+  log.replaceChildren();
+  field.focus();
+});
+</script>
+</body>
+</html>

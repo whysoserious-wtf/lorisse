@@ -1,0 +1,18 @@
+[package]
+name = "lorisse-page"
+version = "0.1.0"
+edition = "2021"
+description = "Lorisse's page: one page on the machine, each sentence given to one script, its answer shown as text"
+publish = false
+
+[[bin]]
+name = "lorisse-page"
+path = "src/main.rs"
+
+# The stand-in script the tests start in place of the real one.
+[[bin]]
+name = "page-test-script"
+path = "src/test_script.rs"
+test = false
+
+[dependencies]
