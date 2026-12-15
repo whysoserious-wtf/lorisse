@@ -31,6 +31,9 @@ const OTHERS: [&str; 13] = [
     "[home]",
 ];
 
+/// What a held start says of `sync`, by the tool or by the program started with `sync`.
+pub const NO_SYNC: &str = "This start of Lorisse is held, and a held start never sends nor receives: nothing was synced and no history was touched.";
+
 /// What another assistant gives, one dated line under a heading.
 const IMPORT: &str = r###"{"text":"## Identity\n[2020-01-01] - I like tea."}"###;
 
@@ -226,26 +229,57 @@ fn held_c_7_2_a_writing_that_names_another_repository_is_refused_and_writes_noth
         Some("club,home"),
         Some("club"),
         &[
-            ("remember", r#"{"title":"The hedge","text":"Cut in May."}"#),
             ("remember", r#"{"title":"The hedge","text":"Cut in May.","repository":"home"}"#),
             ("remember", r#"{"title":"The desk","text":"Bought.","repository":"office"}"#),
             ("remember", r#"{"title":"The desk","text":"Bought.","repository":"nowhere"}"#),
             ("note", r#"{"piece":"M-0001","text":"Seen today."}"#),
             ("change", r#"{"piece":"M-0001","title":"The new contract"}"#),
-            ("journal", r#"{"text":"A day."}"#),
-            ("import", IMPORT),
+            ("journal", r#"{"text":"A day.","repository":"home"}"#),
             ("remember", r#"{"title":"The club's lock","text":"Changed in May.","repository":"club"}"#),
             ("journal", r#"{"text":"Training at six.","repository":"club"}"#),
         ],
     );
-    for refused in &said[..8] {
+    for refused in &said[..6] {
         assert_eq!(refused, CLUB_ONLY);
     }
-    assert!(said[8].starts_with("Filed as C-0002 [club]"), "{}", said[8]);
-    assert!(said[9].starts_with("Written in the journal of"), "{}", said[9]);
+    assert!(said[6].starts_with("Filed as C-0002 [club]"), "{}", said[6]);
+    assert!(said[7].starts_with("Written in the journal of"), "{}", said[7]);
     assert!(differences(&before, &outside_club(copy.path())).is_empty());
     assert_eq!(log(copy.path()), root_log);
     assert_eq!(log(&copy.path().join("club")).len(), 3, "the club's own history: the sample, the memory, the journal");
+}
+
+#[test]
+fn held_c_7_2_with_one_repository_to_write_in_a_filing_that_names_none_goes_there() {
+    let copy = club_apart("default");
+    let before = outside_club(copy.path());
+    let root_log = log(copy.path());
+    let said = held(
+        copy.path(),
+        Some("club,home"),
+        Some("club"),
+        &[("remember", r#"{"title":"The club's lock","text":"Changed in May."}"#), ("journal", r#"{"text":"Training at six."}"#), ("import", IMPORT)],
+    );
+    assert!(said[0].starts_with("Filed as C-0002 [club]"), "{}", said[0]);
+    assert!(said[1].starts_with("Written in the journal of") && said[1].contains("[club]"), "{}", said[1]);
+    assert!(said[2].starts_with("Imported: 1 memory filed, in one commit of club"), "{}", said[2]);
+    let club = copy.path().join("club");
+    assert!(club.join("memories/C-0002.md").is_file() && club.join("memories/C-0003.md").is_file());
+    assert!(differences(&before, &outside_club(copy.path())).is_empty(), "nothing at the root");
+    assert_eq!(log(copy.path()), root_log);
+    let alone = held_one(copy.path(), "club", None, "remember", r#"{"title":"The bar","text":"Open on Fridays."}"#);
+    assert!(alone.starts_with("Filed as C-0004"), "seeing one, writing in it: {alone}");
+}
+
+#[test]
+fn held_c_7_2_with_several_repositories_or_none_to_write_in_a_filing_that_names_none_stays_as_before() {
+    let copy = Temp::git_sample("no_default");
+    let several = held_one(copy.path(), "club,home", None, "remember", r#"{"title":"The hedge","text":"Cut in May."}"#);
+    assert!(several.starts_with("Filed as M-0007 [home]"), "the folder's own, as before: {several}");
+    let before = files_of(copy.path());
+    let none = held_one(copy.path(), "club", Some(""), "remember", r#"{"title":"The lock","text":"Changed."}"#);
+    assert_eq!(none, "This start of Lorisse is held: it sees club and writes in none, so nothing was written.");
+    assert_eq!(files_of(copy.path()), before);
 }
 
 #[test]
@@ -301,8 +335,8 @@ fn held_c_7_3_no_repository_is_made_no_rule_written_and_the_sync_s_setting_left(
     assert_eq!(said[0], never("makes a repository"));
     assert_eq!(said[1], never("makes a repository"));
     assert_eq!(said[2], never("writes a rule"));
-    assert_eq!(said[3], never("changes the sync's setting"));
-    assert_eq!(said[4], never("changes the sync's setting"));
+    assert_eq!(said[3], NO_SYNC);
+    assert_eq!(said[4], NO_SYNC);
     assert_eq!(said[5], never("makes a memory folder"));
     assert_eq!(files_of(copy.path()), before);
     assert_eq!(log(copy.path()), commits);
@@ -336,17 +370,53 @@ fn held_c_7_3_undo_takes_back_only_a_change_made_in_a_repository_it_writes_in() 
     assert!(copy.path().join("memories/M-0007.md").is_file());
 }
 
-#[test]
-fn held_c_7_3_sync_speaks_only_of_the_repositories_it_sees() {
-    let copy = club_apart("sync");
-    let only_club = held_one(copy.path(), "club", None, "sync", "{}");
-    assert!(only_club.contains("- club: no remote"), "{only_club}");
-    for other in ["home", "office", "confidential"] {
-        assert!(!only_club.contains(other), "{other} named: {only_club}");
+/// A git copy of the sample cloned from a bare remote, and a second clone that sends to it, as a
+/// second machine would: the temporary folder, the remote, here, there.
+fn with_remote(tag: &str) -> (Temp, PathBuf, PathBuf, PathBuf) {
+    let seed = Temp::git_sample(&format!("{tag}_seed"));
+    let temp = Temp::empty(tag);
+    let shown = seed.path().to_string_lossy().replace('\\', "/");
+    run_git(temp.path(), &["clone", "-q", "--bare", &shown, "remote.git"]);
+    for name in ["here", "there"] {
+        run_git(temp.path(), &["clone", "-q", "-c", "core.autocrlf=false", "remote.git", name]);
+        for (key, value) in [("user.name", "sample"), ("user.email", "sample@example.invalid"), ("commit.gpgsign", "false")] {
+            run_git(&temp.path().join(name), &["config", key, value]);
+        }
     }
-    let seen = held_one(copy.path(), "club,home", Some("club"), "sync", "{}");
-    assert!(seen.contains("- home: not synced: this start of Lorisse is held and does not write in it"), "{seen}");
-    assert!(!seen.contains("office"), "{seen}");
+    let (remote, here, there) = (temp.path().join("remote.git"), temp.path().join("here"), temp.path().join("there"));
+    (temp, remote, here, there)
+}
+
+fn tip(dir: &Path) -> String {
+    run_git(dir, &["rev-parse", "HEAD"]).trim().to_string()
+}
+
+#[test]
+fn held_c_7_3_a_held_start_never_sends_nor_receives_by_the_tool_or_by_itself() {
+    let (_temp, remote, here, there) = with_remote("never_sync");
+    let on = ask_one(&here, "sync", r#"{"auto":"on"}"#);
+    assert!(on.starts_with("Sync is automatic now"), "{on}");
+    fs::write(there.join("memories/M-0010.md"), memory("M-0010", "Filed on the other machine", "Far away.", "")).unwrap();
+    run_git(&there, &["pull", "-q"]);
+    run_git(&there, &["add", "-A"]);
+    run_git(&there, &["commit", "-q", "-m", "from there"]);
+    run_git(&there, &["push", "-q"]);
+    let remote_tip = tip(&remote);
+    let here_tip = tip(&here);
+    let said = held(
+        &here,
+        Some("home,club"),
+        Some("home"),
+        &[("remember", r#"{"title":"The hedge","text":"Cut in May."}"#), ("plop", "{}"), ("sync", "{}"), ("sync", r#"{"auto":"off"}"#)],
+    );
+    assert!(said[0].starts_with("Filed as M-0007 [home]") && !said[0].contains("Not sent"), "{}", said[0]);
+    assert!(said[1].contains(&format!("Sync: {NO_SYNC}")) && !said[1].contains("From another machine"), "{}", said[1]);
+    assert_eq!(said[2], NO_SYNC);
+    assert_eq!(said[3], NO_SYNC);
+    assert_eq!(tip(&remote), remote_tip, "nothing sent");
+    assert!(!here.join("memories/M-0010.md").exists(), "nothing received");
+    assert_eq!(run_git(&here, &["rev-parse", "HEAD~1"]).trim(), here_tip, "one commit here, the filing's, no merge");
+    assert!(fs::read_to_string(here.join("config.yaml")).unwrap().contains("sync: auto"), "the setting left");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -446,7 +516,7 @@ fn held_c_7_6_a_confidential_repository_not_open_to_claude_stays_unseen_when_lis
 // C-7.7 said from outside (2 checks)
 // ---------------------------------------------------------------------------------------------
 
-const HELD_LINE: &str = "This start of Lorisse is held: it sees the repositories club and home and no other, and writes only in club; it makes no repository, writes no rule and leaves the sync's setting as it is.";
+const HELD_LINE: &str = "This start of Lorisse is held: it sees the repositories club and home and no other, and writes only in club; it makes no repository, writes no rule and never syncs. A filing that names no repository goes to club.";
 
 #[test]
 fn held_c_7_7_where_and_plop_say_the_start_is_held_and_name_both_lists() {

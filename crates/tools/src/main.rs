@@ -5,8 +5,8 @@
 //! person's own remotes: `sync`, and `plop`, which syncs first when sync is automatic.
 //! Each tool is declared read-only, writing, or reaching a remote.
 //! Started with the word `guard`, it is the plugin's guard instead: one tool call judged.
-//! Started with `LORISSE_SEE` (and `LORISSE_WRITE`), every tool is held to those repositories
-//! (`shared::held`), read once here.
+//! Started with the word `sync`, it brings the memory in step once, as the tool, and ends.
+//! Started with `LORISSE_SEE`, every tool is held to those repositories (`shared::held`).
 //! Each subject is a folder of its own; what they share is `shared`.
 
 mod drawers;
@@ -54,6 +54,9 @@ fn main() {
     }
     // The limit of a held start, read once, here, and never again.
     shared::held::start();
+    if std::env::args().nth(1).as_deref() == Some("sync") {
+        std::process::exit(sync::script());
+    }
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = stdout.lock();

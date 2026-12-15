@@ -51,6 +51,15 @@ impl Held {
     pub fn writes(&self, name: &str) -> bool {
         has(&self.writes, name)
     }
+
+    /// The one repository named to be written in, where a filing that names none goes; `None`
+    /// with several or none.
+    pub fn only_write(&self) -> Option<&str> {
+        match self.write.as_slice() {
+            [one] => Some(one.as_str()),
+            _ => None,
+        }
+    }
 }
 
 // =============================================================================

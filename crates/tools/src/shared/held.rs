@@ -124,12 +124,20 @@ fn writes_in(limit: &Limit) -> String {
     }
 }
 
+/// What `sync` answers on a held start, by the tool or by the program started with `sync`.
+pub const NO_SYNC: &str = "This start of Lorisse is held, and a held start never sends nor receives: nothing was synced and no history was touched.";
+
 /// The line `where` and `plop` give of a held start, so that a check from outside sees the limit;
 /// `None` when the start is not held.
 pub(crate) fn said() -> Option<String> {
     let limit = limit()?;
+    let writes = limit.write.as_ref().unwrap_or(&limit.see);
+    let default = match writes.as_slice() {
+        [one] => format!(" A filing that names no repository goes to {one}."),
+        _ => String::new(),
+    };
     Some(format!(
-        "This start of Lorisse is held: it sees the repositories {} and no other, and {}; it makes no repository, writes no rule and leaves the sync's setting as it is.",
+        "This start of Lorisse is held: it sees the repositories {} and no other, and {}; it makes no repository, writes no rule and never syncs.{default}",
         listed(&limit.see),
         writes_in(limit)
     ))

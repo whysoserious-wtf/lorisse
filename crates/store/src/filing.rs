@@ -296,7 +296,9 @@ pub(crate) fn root_name(store: &Store) -> String {
 /// The repository a new memory goes to: its folder (`None` the root) and its row's name.
 fn repo_named(store: &Store, name: Option<&str>) -> Result<(Option<String>, String), StoreError> {
     let root = root_name(store);
-    let Some(name) = name.map(str::trim).filter(|n| !n.is_empty()) else {
+    // Held with one repository to write in, a filing that names none goes there.
+    let given = name.map(str::trim).filter(|n| !n.is_empty());
+    let Some(name) = given.or_else(|| store.held.as_ref().and_then(|h| h.only_write())) else {
         return Ok((None, root));
     };
     held_name(store, name)?;
@@ -473,9 +475,9 @@ pub(crate) fn import(store: &mut Store, lines: &[Dated]) -> Result<Imported, Sto
     if lines.is_empty() {
         return Err(StoreError::Invalid("there is no line to import".into()));
     }
-    let repo = root_name(store);
+    let (folder, repo) = repo_named(store, None)?;
     let kind = store.config.kinds.first().cloned().unwrap_or_else(|| "fact".into());
-    let first = store.next_id("M", None);
+    let first = store.next_id("M", folder.as_ref().map(|_| repo.as_str()));
     let PieceId::Numbered { prefix, n } = first else {
         return Err(StoreError::Invalid("a memory's number cannot be made".into()));
     };
@@ -495,7 +497,7 @@ pub(crate) fn import(store: &mut Store, lines: &[Dated]) -> Result<Imported, Sto
         let tags: Vec<String> = Some(one_line(&line.tag)).filter(|t| !t.is_empty()).into_iter().collect();
         let id = PieceId::Numbered { prefix: prefix.clone(), n: n + i as u64 };
         let fields = Fields { title: &title, text, kind: &kind, tags: &tags, links: Vec::new(), date, source: "import" };
-        let (rel, piece) = new_piece(store, None, &id, fields)?;
+        let (rel, piece) = new_piece(store, folder.as_deref(), &id, fields)?;
         changes.push((rel, Some(piece.render())));
         ids.push(id);
     }

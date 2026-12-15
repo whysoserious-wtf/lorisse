@@ -35,6 +35,7 @@ We want a person with their memory on two machines to never run git and never ch
 - **C-4.6** `sync` with `auto` writes the person's choice in the folder's settings. With it on, `plop` syncs before it reads and says what arrived, and each filing is sent after its commit; a send that fails never fails the filing, and one sentence says it leaves at the next sync. With it off, the program reaches a remote only when `sync` is called.
 - **C-4.7** The program itself opens no connection: it only starts git, toward the remotes the person set, and nowhere else.
 - **C-4.8** A session opened on a branch of its own is a machine like another: the Claude app's cloud opens each session on a branch it makes, not on the remote's main one. There `sync` brings in the remote's main branch and sends to it, by the same rules as above, so what is filed in such a session is on the other machines at their next sync and never stays on the session's branch. When the remote refuses a send to its main branch, nothing is lost: the pieces are sent to the session's branch, and the answer says so and names it.
+- **C-4.9** The program started with the word `sync` brings the memory in step as the tool `sync` does, prints what the tool would answer, and ends: no session, no agent, nothing else read or written. So a script can send what an agent filed without the agent holding that power. Started held (`tools` C-7.1), it refuses in one sentence and syncs nothing.
 
 ## 5. Behaviour
 

@@ -73,7 +73,8 @@ pub fn plop() -> Answer {
         Ok(root) => root,
         Err(answer) => return answer,
     };
-    let synced = match sync::is_auto(&root) {
+    // A held start never syncs, not even by itself.
+    let synced = match !held::is_held() && sync::is_auto(&root) {
         true => sync::run(&root).ok(),
         false => None,
     };

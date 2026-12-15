@@ -229,8 +229,8 @@ impl Store {
     }
 
     /// File every dated line given as a new memory, already sorted, its date and its category
-    /// kept, as one commit by Lorisse in the folder's own repository; without git, the files
-    /// alone.
+    /// kept, as one commit by Lorisse in the folder's own repository (held with one repository
+    /// to write in, that one); without git, the files alone.
     ///
     /// # Errors
     /// As [`Store::remember`]; [`StoreError::Invalid`] for no line, or a date that is not one.

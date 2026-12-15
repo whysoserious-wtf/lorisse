@@ -35,7 +35,7 @@ sync ─▶ repositories ─▶ fetch ─▶ in step | fast-forward | send | mer
 
 ## The API
 
-- **main.rs**: `call`.
+- **main.rs**: `call`; `script`, for the program started with `sync`.
 - **opening**: `is_auto`, `run`, `state_line`, `arrived_paragraph`.
 - **shared/write.rs**: `send_after`.
 - **writing**: `undo_stops`.
@@ -43,6 +43,16 @@ sync ─▶ repositories ─▶ fetch ─▶ in step | fast-forward | send | mer
 ```text
 cargo build --offline -p lorisse
 cargo test --offline -p lorisse --test sync
+```
+
+## Run by a script
+
+The program started with the word `sync` (`lorisse sync`) does what the tool does with no argument, prints its answer and ends: no session, no protocol, the memory folder found as the tools find it. The exit code is 0 when every repository is in step or has nothing to sync (no remote, not under git, not on this machine); 1 when there is no memory folder, git is missing, a remote was not reached, a merge was given up or stopped, or what was to leave could not be sent. Started held (`LORISSE_SEE` set), it prints one sentence, syncs nothing and ends with 1.
+
+So an agent can be started held, never syncing, and the script that started it sends what it filed once it has ended:
+
+```text
+LORISSE_MEMORY_FOLDER=/home/me/Lorisse lorisse sync || echo "not synced, tried again next time"
 ```
 
 ## Chosen, not promised

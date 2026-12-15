@@ -724,6 +724,68 @@ fn behaviour_no_remote_is_one_line_and_no_error() {
     assert!(said.ends_with("- home: no remote, so it stays on this machine."), "{said}");
 }
 
+// ---------------------------------------------------------------------------------------------
+// sync C-4.9 the program started with the word `sync`, for a script (4 checks)
+// ---------------------------------------------------------------------------------------------
+
+/// The built program started with the word `sync` on `dir`, no session, nothing on its input:
+/// what it prints and its exit code.
+fn run_sync(dir: Option<&Path>, env: &[(&str, &str)], cwd: Option<&Path>) -> (String, i32) {
+    let setting = dir.map(|d| d.to_string_lossy().into_owned());
+    let mut all: Vec<(&str, &str)> = setting.iter().map(|s| (SETTING, s.as_str())).collect();
+    all.extend_from_slice(env);
+    let mut cmd = program(&all, cwd);
+    cmd.arg("sync").stdin(std::process::Stdio::null());
+    let out = cmd.output().unwrap();
+    (String::from_utf8(out.stdout).unwrap(), out.status.code().unwrap_or(-1))
+}
+
+#[test]
+fn sync_c_4_9_started_with_sync_it_sends_what_was_filed_prints_the_answer_and_ends_with_0() {
+    let two = Two::new("script");
+    two.here("remember", &memory_args("The gutter", "Cleaned in October."));
+    let (out, code) = run_sync(Some(&two.here), &[], None);
+    assert_eq!(out, "Synced with your own remotes, one line a repository:\n- home: nothing arrived, 1 piece left.\n");
+    assert_eq!(code, 0);
+    assert_eq!(remote_head(&two.remote), head(&two.here), "sent");
+    let (out, code) = run_sync(Some(&two.there), &[], None);
+    assert_eq!((out.as_str(), code), ("Synced with your own remotes, one line a repository:\n- home: 1 piece arrived (1 in home), nothing left.\n", 0));
+    assert!(two.read(&two.there, "memories/M-0007.md").contains("Cleaned in October."));
+}
+
+#[test]
+fn sync_c_4_9_a_remote_not_reached_prints_the_tool_s_sentence_and_ends_with_another_code() {
+    let two = Two::new("script_nowhere");
+    let nowhere = shown(&two.temp.path().join("nowhere.git"));
+    run_git(&two.here, &["remote", "set-url", "origin", &nowhere]);
+    let (out, code) = run_sync(Some(&two.here), &[], None);
+    assert_eq!(out, format!("Synced with your own remotes, one line a repository:\n{NOT_REACHED}\n"));
+    assert_ne!(code, 0);
+}
+
+#[test]
+fn sync_c_4_9_started_held_it_refuses_in_one_sentence_syncs_nothing_and_ends_with_another_code() {
+    let two = Two::new("script_held");
+    two.here("remember", &memory_args("The gutter", "Cleaned in October."));
+    let before = snapshot(&two.here);
+    let remote = remote_head(&two.remote);
+    let (out, code) = run_sync(Some(&two.here), &[(SEE, "home")], None);
+    assert_eq!(out, "This start of Lorisse is held, and a held start never sends nor receives: nothing was synced and no history was touched.\n");
+    assert_ne!(code, 0);
+    assert_eq!(remote_head(&two.remote), remote, "nothing sent");
+    assert!(changed_since(&before, &two.here).is_empty());
+    let (shut, code) = run_sync(Some(&two.here), &[(SEE, "nowhere")], None);
+    assert!(shut.starts_with("This start of Lorisse is held") && code != 0, "{shut}");
+}
+
+#[test]
+fn sync_c_4_9_with_no_memory_folder_it_says_so_and_ends_with_another_code() {
+    let empty = Temp::empty("script_none");
+    let (out, code) = run_sync(None, &[], Some(empty.path()));
+    assert!(out.starts_with(NO_FOLDER), "{out}");
+    assert_ne!(code, 0);
+}
+
 #[test]
 fn behaviour_a_repository_not_on_this_machine_is_one_line_and_no_error() {
     let copy = Temp::git_sample("b_not_here");

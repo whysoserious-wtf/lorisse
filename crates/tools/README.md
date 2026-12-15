@@ -45,6 +45,7 @@ the Claude app ─▶ main.rs ─▶ the subject's tool ─▶ shared (the folde
 
 - **the Claude app**: `initialize`, `ping`, `tools/list`, `tools/call`, over stdin and stdout.
 - **the plugin's hook**: the program started with the word `guard`.
+- **a script**: the program started with the word `sync` (`src/sync/README.md`).
 
 ```text
 cargo build --offline -p lorisse
@@ -58,12 +59,15 @@ For an agent that reads what comes from outside, or that serves one subject only
 - `LORISSE_SEE`: the repositories it sees, by name, separated by commas; a repository inside another is `<the repository>/<its name>`, and one inside a listed one is seen with it.
 - `LORISSE_WRITE`: among those, the ones it writes in. Not set: all it sees. Set and empty: none.
 - Neither set: not held, nothing changes. `LORISSE_WRITE` without `LORISSE_SEE`, `LORISSE_SEE` empty, a name the folder does not hold or that is not on this machine, a name to write in that is not among those it sees: held shut, every tool answers one sentence that names it.
-- Held, `drawer`, `rule`, `start` and `sync` with `auto` are refused; `sync` leaves a repository it does not write in, and one whose history also holds a repository it does not write in.
+- Held, `drawer`, `rule` and `start` are refused.
+- Held, it never syncs: `sync` answers one sentence and touches no history, `plop` and the writing tools do not sync by themselves even when sync is automatic, and `lorisse sync` started held refuses too. The runner syncs after the agent has ended, with `lorisse sync` started without the variables (`src/sync/README.md`).
+- With exactly one repository to write in (the one of `LORISSE_WRITE`, or the one of `LORISSE_SEE` when `LORISSE_WRITE` is not set), `remember`, `journal` and `import` that name no repository file there. With several, the folder's own, as when not held; with none, refused.
 
-A runner's start line, the folder given as the plugin's setting would give it:
+A runner's start line, the folder given as the plugin's setting would give it, then the sync once the agent has ended:
 
 ```text
 LORISSE_MEMORY_FOLDER=/home/me/Lorisse LORISSE_SEE=cellar LORISSE_WRITE=cellar lorisse
+LORISSE_MEMORY_FOLDER=/home/me/Lorisse lorisse sync
 ```
 
 On Windows, the runner sets the three variables for the process it starts (`ProcessStartInfo.Environment`, or `$env:` in the script that starts it), never in the person's own environment.

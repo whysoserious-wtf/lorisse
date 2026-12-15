@@ -87,14 +87,19 @@ fn c_5_4_it_writes_only_in_the_repositories_its_list_of_writing_names() {
     let copy = git_copy("writes");
     let mut store = Store::open_write_held(&copy.0, Access::Free, "anthropic", &limit(&["club", "home"], Some(&["club"]))).unwrap();
     let home = NewMemory { title: "The hedge".into(), text: "Cut in May.".into(), ..NewMemory::default() };
-    assert!(matches!(store.remember(&home), Err(StoreError::Held(_))));
     let named = NewMemory { repo: Some("home".into()), ..home.clone() };
     assert!(matches!(store.remember(&named), Err(StoreError::Held(_))));
     assert!(matches!(store.drawer("Cellar", "The wine cellar.", false), Err(StoreError::Held(_))));
     assert!(matches!(store.write_setting("rules.yaml", "x: 1\n", "a rule"), Err(StoreError::Held(_))));
     assert!(!copy.0.join("memories/M-0007.md").exists());
-    let club = NewMemory { repo: Some("club".into()), ..home };
+    let club = NewMemory { repo: Some("club".into()), ..home.clone() };
     assert_eq!(store.remember(&club).unwrap().id.to_string(), "C-0002");
+    // One repository to write in: a filing that names none goes there.
+    let mut store = Store::open_write_held(&copy.0, Access::Free, "anthropic", &limit(&["club", "home"], Some(&["club"]))).unwrap();
+    assert_eq!(store.remember(&home).unwrap().id.to_string(), "C-0003");
+    let mut none = Store::open_write_held(&copy.0, Access::Free, "anthropic", &limit(&["club"], Some(&[]))).unwrap();
+    assert!(matches!(none.remember(&home), Err(StoreError::Held(_))));
+    assert!(!copy.0.join("memories/M-0007.md").exists());
 }
 
 #[test]

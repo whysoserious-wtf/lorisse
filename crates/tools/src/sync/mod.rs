@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lorisse_store::remote::{git_in, Signed};
-use lorisse_store::{RepoState, Since, StoreConfig, CONFIG_FILE};
+use lorisse_store::{Since, StoreConfig, CONFIG_FILE};
 
 use crate::json::Json;
 use crate::shared::{counted, held, root, Answer, Memory};
@@ -68,29 +68,14 @@ pub(crate) struct Folder {
 pub(crate) fn repos(root: &Path) -> Result<(Folder, Vec<(Repo, Option<Outcome>)>), String> {
     let memory = Memory::open(root)?;
     let config = memory.store.config().clone();
-    let states = memory.store.repos();
     let mut out = Vec::new();
     let mut rows = Vec::new();
-    for state in &states {
-        let hidden = (state.confidential && !state.open) || state.held_out;
+    for state in memory.store.repos() {
+        let hidden = state.confidential && !state.open;
         let name = if hidden { HIDDEN.to_string() } else { state.name.clone() };
         let at_root = state.folder == ".";
         if !at_root {
             rows.push((state.folder.clone(), name.clone(), hidden));
-        }
-        // Held: a repository left out is never named; one it sees but does not write in, or
-        // whose history holds one it does not write in, is said and left as it is.
-        if state.held_out {
-            continue;
-        }
-        let history = (at_root || state.git) && state.present;
-        if let (Some(held), true) = (memory.store.held(), history) {
-            let shares = state.git && sharing(&states, state).any(|s| !held.writes(&s.name));
-            if !held.writes(&state.name) || shares {
-                let repo = Repo { name, dir: root.join(&state.folder), outer: String::new(), hidden };
-                out.push((repo, Some(Outcome::Held(held.writes(&state.name)))));
-                continue;
-            }
         }
         let (dir, outer) = match at_root {
             true => (root.to_path_buf(), String::new()),
@@ -112,24 +97,6 @@ pub(crate) fn repos(root: &Path) -> Result<(Folder, Vec<(Repo, Option<Outcome>)>
     Ok((Folder { config, root_name: memory.root_name.clone(), rows }, out))
 }
 
-/// The repositories whose files the history of `of` holds: those without a history of their own
-/// at the root's for the root, those inside it without one for a repository.
-fn sharing<'a>(states: &'a [RepoState], of: &'a RepoState) -> impl Iterator<Item = &'a RepoState> {
-    let git_of = |name: &str| states.iter().any(|s| s.name == name && s.git);
-    let at_root = of.folder == ".";
-    states.iter().filter(move |s| {
-        if s.folder == "." || s.git {
-            return false;
-        }
-        match (&s.parent, at_root) {
-            (Some(parent), true) => !git_of(parent),
-            (None, true) => true,
-            (Some(parent), false) => *parent == of.name,
-            (None, false) => false,
-        }
-    })
-}
-
 /// Every repository brought in step, each with its outcome.
 pub(crate) fn run(root: &Path) -> Result<Vec<(String, Outcome)>, String> {
     let (folder, repos) = repos(root)?;
@@ -144,9 +111,18 @@ pub(crate) fn run(root: &Path) -> Result<Vec<(String, Outcome)>, String> {
 
 /// `sync`: the person's choice written when `auto` is given, then every repository in step.
 pub fn call(args: Option<&Json>) -> Answer {
+    call_with(args).0
+}
+
+/// `sync`'s answer, and whether it failed to bring every repository in step: no folder, a held
+/// start, git missing, a remote not reached, a merge given up, a stop, or a send that failed.
+fn call_with(args: Option<&Json>) -> (Answer, bool) {
+    if held::is_held() {
+        return (Answer::error(held::NO_SYNC.to_string()), true);
+    }
     let root = match root() {
         Ok(root) => root,
-        Err(answer) => return answer,
+        Err(answer) => return (answer, true),
     };
     let auto = match args.and_then(|a| a.get("auto")) {
         None | Some(Json::Null) => None,
@@ -154,19 +130,16 @@ pub fn call(args: Option<&Json>) -> Answer {
         Some(Json::Str(s)) if s.trim().eq_ignore_ascii_case("on") => Some(true),
         Some(Json::Str(s)) if s.trim().eq_ignore_ascii_case("off") => Some(false),
         Some(Json::Str(s)) if s.trim().is_empty() => None,
-        Some(_) => return Answer::error(EXPECTED.to_string()),
+        Some(_) => return (Answer::error(EXPECTED.to_string()), true),
     };
     let mut lines = Vec::new();
-    if auto.is_some() && held::is_held() {
-        return Answer::error(held::never("changes the sync's setting"));
-    }
     if let Some(on) = auto {
         match set_auto(&root, on) {
             Ok(said) => lines.push(said),
-            Err(said) => return Answer::error(said),
+            Err(said) => return (Answer::error(said), true),
         }
         if !on {
-            return Answer::ok(lines.join("\n"));
+            return (Answer::ok(lines.join("\n")), false);
         }
     }
     match run(&root) {
@@ -176,9 +149,21 @@ pub fn call(args: Option<&Json>) -> Answer {
             if let Some(stop) = outcomes.iter().find_map(|(_, o)| o.no_git()) {
                 lines.push(stop.to_string());
             }
-            Answer::ok(lines.join("\n"))
+            let failed = outcomes.iter().any(|(_, o)| o.failed());
+            (Answer::ok(lines.join("\n")), failed)
         }
-        Err(said) => Answer::error(said),
+        Err(said) => (Answer::error(said), true),
+    }
+}
+
+/// The program started with the word `sync`, for a script: the memory brought in step as the
+/// tool does, its answer printed; the exit code 0 when every repository is in step, 1 otherwise.
+pub fn script() -> i32 {
+    let (answer, failed) = call_with(None);
+    println!("{}", answer.text);
+    match failed || answer.is_error {
+        true => 1,
+        false => 0,
     }
 }
 
@@ -280,7 +265,7 @@ fn set_auto(root: &Path, on: bool) -> Result<String, String> {
 /// to the remote's main branch from a session's own; the sentences to add when one could not be,
 /// or when the remote refused its main branch.
 pub(crate) fn send_after(root: &Path) -> Option<String> {
-    if !is_auto(root) {
+    if held::is_held() || !is_auto(root) {
         return None;
     }
     let (_, repos) = repos(root).ok()?;
@@ -312,6 +297,9 @@ pub(crate) fn send_after(root: &Path) -> Option<String> {
 
 /// The line of the state on sync: automatic, or how many changes wait to be sent, or no remote.
 pub(crate) fn state_line(root: &Path) -> String {
+    if held::is_held() {
+        return format!("Sync: {}", held::NO_SYNC);
+    }
     let Ok((_, repos)) = repos(root) else {
         return "Sync: this memory has no remote, so it stays on this machine.".to_string();
     };
