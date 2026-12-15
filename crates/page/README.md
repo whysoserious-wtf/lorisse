@@ -35,7 +35,7 @@ browser ◀── text/plain: the answer, or one line ◀───────�
 ```
 1. **http::read_request**: one request, whole within 10 seconds; a head over 16 KiB or a body over 64 KiB is refused (413), a request it cannot read gets 400.
 2. **server::route**: `GET /` the page; `POST /new` a conversation's identifier; `POST /say` a sentence. Anything else: 404.
-3. **token, origin**: `POST /new` and `POST /say` carry `X-Page-Token`; an `Origin` header, when sent, must be `http://` or `https://` followed by the request's `Host`. Otherwise 403, nothing run.
+3. **token, origin**: `POST /new` and `POST /say` carry `X-Page-Token`. Without `--origin`, an `Origin` header, when sent, must be `http://` or `https://` followed by the request's `Host`; with `--origin`, `Origin` must be sent and be one of them, and `GET /` answers only under their hosts or the address bound. Otherwise 403 (404 for the page), nothing run.
 4. **ask::run**: `<script> new <id>` or `<script> continue <id>`, as a list of arguments, no shell; the sentence on its input, closed after it; its output read whole.
 5. **the answer**: code 0, the output (200). Another code: one line (502). Past the time: the script is killed, one line (504). A second sentence meanwhile: one line (409).
 
@@ -45,16 +45,21 @@ browser ◀── text/plain: the answer, or one line ◀───────�
 - **the script**: two arguments, `new` or `continue`, then the identifier; the sentence on standard input; the answer on standard output; exit code 0 for an answer; its standard error goes nowhere.
 
 ```text
-lorisse-page --ask <path> [--listen <address:port>] [--title <text>] [--seconds <n>]
+lorisse-page --ask <path> [--listen <address:port>] [--title <text>] [--seconds <n>] [--origin <scheme://host[:port]>]...
 lorisse-page --listen 127.0.0.1:8787 --ask /home/me/runners/cave-page/ask.sh --title "La cave"
 cargo test -p lorisse-page
 ```
 
-It listens on the machine only; a private network's own tool (for one, `tailscale serve`) carries it to the person's devices.
+It listens on the machine only; a private network's own tool (for one, `tailscale serve`) carries it to the person's devices. Behind such a proxy, name the address the person opens with `--origin`, once for each (compared without a trailing slash, capitals ignored); the proxy's `Host` is then not compared, and a page reached under another name gets no token:
+
+```text
+lorisse-page --listen 127.0.0.1:8787 --ask /home/me/runners/cave-page/ask.sh --title "La cave" --origin https://lorisse-vps.example.ts.net
+```
 
 ## Chosen, not promised
 The choices of this build, for whoever works on the code. The contract does not promise them: another choice can be made later without the contract changing.
-- `--listen`: `127.0.0.1:8787`; `--title`: `Lorisse`; `--seconds`: 120, from 1 to 86400.
+- `--listen`: `127.0.0.1:8787`; `--title`: `Lorisse`; `--seconds`: 120, from 1 to 86400; `--origin`: none.
+- With `--origin`, `GET /` reads `X-Forwarded-Host` when there is one, else `Host`; it is answered when that is the address bound exactly, or its host (port left aside) is one of the origins' hosts.
 - Randomness: on Linux, `/dev/urandom`; on Windows and macOS, or when `/dev/urandom` cannot be read, the standard library's randomly keyed hasher (`RandomState`) over a counter and the time.
 - The token: 256 bits in hexadecimal, in the page's `<meta name="page-token">`; identifiers: version 4 UUIDs, kept in memory while the program runs.
 - Every answer: `Connection: close`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`. The page: a `Content-Security-Policy` that lets it reach its own address only.

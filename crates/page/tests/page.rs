@@ -92,7 +92,12 @@ fn exchange(address: SocketAddr, raw: &[u8]) -> Answer {
 
 impl Running {
     fn send(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Answer {
-        let mut raw = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nContent-Length: {}\r\n", self.address, body.len());
+        self.send_as(&self.address.to_string(), method, path, headers, body)
+    }
+
+    /// The same, under the `Host` given.
+    fn send_as(&self, host: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Answer {
+        let mut raw = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\n", body.len());
         for (name, value) in headers {
             raw.push_str(&format!("{name}: {value}\r\n"));
         }
@@ -327,6 +332,74 @@ fn a_request_without_the_token_or_from_another_page_runs_nothing() {
     let headers = [say[0], say[1], ("X-Page-Token", &token), ("Origin", &own)];
     assert_eq!(page.send("POST", "/say", &headers, "hello").status, 200);
     assert_eq!(page.runs(), 1);
+}
+
+const ALLOWED: &str = "https://lorisse-vps.example.ts.net";
+
+#[test]
+fn with_origins_given_a_sentence_from_one_of_them_passes_whatever_its_host() {
+    let page = start("origins-pass", &["--origin", "HTTPS://Lorisse-VPS.example.ts.net/", "--origin", "http://100.64.0.9:80"]);
+    let token = page.token();
+    let new = [("X-Page-Token", token.as_str()), ("Origin", "https://lorisse-vps.example.ts.net")];
+    let made = page.send_as("127.0.0.1:8787", "POST", "/new", &new, "");
+    assert_eq!(made.status, 200);
+    let id = made.text();
+    for (host, origin) in [("127.0.0.1:1", "https://LORISSE-vps.example.ts.net/"), ("anything", "http://100.64.0.9:80")] {
+        let say = [("X-Page-Token", token.as_str()), ("Origin", origin), ("X-Conversation", &id), ("X-First", "yes")];
+        let answer = page.send_as(host, "POST", "/say", &say, "hello");
+        assert_eq!(answer.status, 200, "{host} {origin}");
+        assert!(answer.text().ends_with("input:hello"));
+    }
+    assert_eq!(page.runs(), 2);
+}
+
+#[test]
+fn with_origins_given_a_wrong_or_missing_origin_runs_nothing() {
+    let page = start("origins-refuse", &["--origin", ALLOWED]);
+    let token = page.token();
+    let own = format!("http://{}", page.address);
+    let made = page.send("POST", "/new", &[("X-Page-Token", &token), ("Origin", ALLOWED)], "");
+    assert_eq!(made.status, 200);
+    let id = made.text();
+    for origin in [None, Some(own.as_str()), Some("https://evil.example"), Some("null"), Some("http://lorisse-vps.example.ts.net")] {
+        let mut say = vec![("X-Page-Token", token.as_str()), ("X-Conversation", &id), ("X-First", "yes")];
+        let mut new = vec![("X-Page-Token", token.as_str())];
+        if let Some(origin) = origin {
+            say.push(("Origin", origin));
+            new.push(("Origin", origin));
+        }
+        let host = "lorisse-vps.example.ts.net";
+        assert_eq!(page.send_as(host, "POST", "/say", &say, "hello").status, 403, "{origin:?}");
+        assert_eq!(page.send_as(host, "POST", "/new", &new, "").status, 403, "{origin:?}");
+    }
+    let tokenless = [("X-Conversation", id.as_str()), ("X-First", "yes"), ("Origin", ALLOWED)];
+    assert_eq!(page.send("POST", "/say", &tokenless, "hello").status, 403);
+    assert_eq!(page.runs(), 0);
+}
+
+#[test]
+fn with_origins_given_the_page_is_served_under_their_names_and_the_address_only() {
+    let page = start("origins-host", &["--origin", ALLOWED]);
+    let own = page.page();
+    assert_eq!(own.status, 200);
+    assert!(own.text().contains("name=\"page-token\""));
+    let token = page.token();
+    let allowed = page.send_as("lorisse-vps.example.ts.net", "GET", "/", &[], "");
+    assert_eq!(allowed.status, 200);
+    let proxied = page.send_as("127.0.0.1:9", "GET", "/", &[("X-Forwarded-Host", "lorisse-vps.example.ts.net")], "");
+    assert_eq!(proxied.status, 200);
+    let refused = [
+        page.send_as("evil.example", "GET", "/", &[], ""),
+        page.send_as("evil.example:8787", "GET", "/", &[], ""),
+        page.send_as("127.0.0.1:9", "GET", "/", &[], ""),
+        page.send_as("", "GET", "/", &[], ""),
+        page.send("GET", "/", &[("X-Forwarded-Host", "evil.example")], ""),
+    ];
+    for answer in refused {
+        assert_eq!(answer.status, 404);
+        assert!(!answer.text().contains(&token));
+        assert!(!answer.text().contains("page-token"));
+    }
 }
 
 #[test]

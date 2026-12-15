@@ -2,7 +2,7 @@
 
 use crate::ask::{self, Outcome};
 use crate::http::{self, Fault, Reply, Request};
-use crate::options::Options;
+use crate::options::{host_of, origin, Options};
 use crate::random;
 use std::collections::HashSet;
 use std::io::Write;
@@ -31,6 +31,10 @@ struct State {
     page: String,
     conversations: Mutex<HashSet<String>>,
     busy: AtomicBool,
+    /// From `--origin`; empty: the page's own origin, read from `Host`.
+    origins: Vec<String>,
+    /// The address bound, as a `Host` header names it.
+    listening: String,
 }
 
 pub fn run(options: Options) -> Result<(), String> {
@@ -46,6 +50,8 @@ pub fn run(options: Options) -> Result<(), String> {
         page,
         conversations: Mutex::new(HashSet::new()),
         busy: AtomicBool::new(false),
+        origins: options.origins,
+        listening: address.to_string(),
     });
     print_line(&format!("listening on http://{address}"));
     for connection in listener.incoming() {
@@ -87,7 +93,7 @@ fn printable(path: &str) -> String {
 fn route(request: &Request, state: &State) -> Reply {
     let path = request.path.split('?').next().unwrap_or("");
     match (request.method.as_str(), path) {
-        ("GET", "/") => page(state),
+        ("GET", "/") if served_under_its_name(request, state) => page(state),
         ("POST", "/new") => new_conversation(request, state),
         ("POST", "/say") => say(request, state),
         _ => Reply::text(404, "Not found."),
@@ -106,16 +112,35 @@ fn page(state: &State) -> Reply {
     }
 }
 
-/// The token of the page it served, and, when the browser names one, the
-/// page's own origin: anything else does not come from the page.
+/// With `--origin` given, the page is served only under the name of an allowed
+/// origin, or under the address bound, so a page reached by another name never gets the token.
+fn served_under_its_name(request: &Request, state: &State) -> bool {
+    if state.origins.is_empty() {
+        return true;
+    }
+    let named = request.header("x-forwarded-host").or(request.header("host")).unwrap_or("");
+    let named = named.split(',').next().unwrap_or("").trim();
+    if named.is_empty() {
+        return false;
+    }
+    let host = host_of(named).to_ascii_lowercase();
+    named.eq_ignore_ascii_case(&state.listening) || state.origins.iter().any(|o| host_of(o) == host)
+}
+
+/// The token of the page it served, and the page's origin: with `--origin`,
+/// one of those, always sent; without, the request's own `Host`, when sent.
 fn from_the_page(request: &Request, state: &State) -> bool {
     let token = request.header(TOKEN_HEADER).is_some_and(|t| same(t.as_bytes(), state.token.as_bytes()));
-    let origin = match (request.header("origin"), request.header("host")) {
-        (None, _) => true,
-        (Some(origin), Some(host)) => origin == format!("http://{host}") || origin == format!("https://{host}"),
-        (Some(_), None) => false,
+    let allowed = if state.origins.is_empty() {
+        match (request.header("origin"), request.header("host")) {
+            (None, _) => true,
+            (Some(origin), Some(host)) => origin == format!("http://{host}") || origin == format!("https://{host}"),
+            (Some(_), None) => false,
+        }
+    } else {
+        request.header("origin").is_some_and(|given| state.origins.contains(&origin(given)))
     };
-    token && origin
+    token && allowed
 }
 
 fn same(a: &[u8], b: &[u8]) -> bool {

@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-pub const USAGE: &str =
-    "usage: lorisse-page --ask <path> [--listen <address:port>] [--title <text>] [--seconds <n>]";
+pub const USAGE: &str = "usage: lorisse-page --ask <path> [--listen <address:port>] [--title <text>] \
+     [--seconds <n>] [--origin <scheme://host[:port]>]...";
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8787";
 pub const DEFAULT_TITLE: &str = "Lorisse";
 pub const DEFAULT_SECONDS: u64 = 120;
@@ -15,6 +15,31 @@ pub struct Options {
     pub listen: String,
     pub title: String,
     pub seconds: u64,
+    /// The allowed origins, written as `origin` writes them; none: the page's own.
+    pub origins: Vec<String>,
+}
+
+/// An origin as compared: no trailing slash, capitals ignored.
+pub fn origin(text: &str) -> String {
+    text.trim().trim_end_matches('/').to_ascii_lowercase()
+}
+
+/// The host of an origin or of a `Host` header, without its port.
+pub fn host_of(authority: &str) -> &str {
+    let authority = authority.split_once("://").map_or(authority, |(_, rest)| rest);
+    if authority.starts_with('[') {
+        return authority.split_once(']').map_or(authority, |(host, _)| &authority[..host.len() + 1]);
+    }
+    authority.split(':').next().unwrap_or("")
+}
+
+fn checked_origin(given: &str) -> Result<String, String> {
+    let written = origin(given);
+    let rest = written.strip_prefix("https://").or_else(|| written.strip_prefix("http://"));
+    match rest {
+        Some(rest) if !rest.is_empty() && !rest.contains(['/', '?', '#', '@', ' ']) => Ok(written),
+        _ => Err(format!("lorisse-page: --origin takes http:// or https:// and a host, an optional port, nothing more, not {given}")),
+    }
 }
 
 /// Reads the start line; an error is the one line to print before stopping.
@@ -23,6 +48,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
     let mut listen = DEFAULT_LISTEN.to_string();
     let mut title = DEFAULT_TITLE.to_string();
     let mut seconds = DEFAULT_SECONDS;
+    let mut origins = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -39,6 +65,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
                         format!("lorisse-page: --seconds takes a whole number from 1 to {MOST_SECONDS}, not {given}")
                     })?;
             }
+            "--origin" => origins.push(checked_origin(&value(&mut args, &arg)?)?),
             other => return Err(format!("lorisse-page: unknown option {other}. {USAGE}")),
         }
     }
@@ -46,7 +73,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
     if !ask.is_file() {
         return Err(format!("lorisse-page: the script is not a file: {}", ask.display()));
     }
-    Ok(Options { ask, listen, title, seconds })
+    Ok(Options { ask, listen, title, seconds, origins })
 }
 
 fn value(args: &mut impl Iterator<Item = String>, name: &str) -> Result<String, String> {
@@ -71,6 +98,26 @@ mod tests {
         assert_eq!(options.listen, "127.0.0.1:8787");
         assert_eq!(options.title, "Lorisse");
         assert_eq!(options.seconds, 120);
+        assert!(options.origins.is_empty());
+    }
+
+    #[test]
+    fn origins_are_taken_as_compared_and_a_wrong_one_is_refused() {
+        let file = a_file();
+        let given = ["--ask", &file, "--origin", "HTTPS://Box.Example.ts.net/", "--origin", "http://100.64.0.1:8787"];
+        let options = parse(line(&given)).unwrap();
+        assert_eq!(options.origins, vec!["https://box.example.ts.net", "http://100.64.0.1:8787"]);
+        for wrong in ["box.example", "ftp://box", "https://", "https://box/path", "https://a@box", "https://box?x"] {
+            assert!(parse(line(&["--ask", &file, "--origin", wrong])).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_host_is_read_without_its_port() {
+        assert_eq!(host_of("https://box.example.ts.net"), "box.example.ts.net");
+        assert_eq!(host_of("http://100.64.0.1:8787"), "100.64.0.1");
+        assert_eq!(host_of("box.example.ts.net:443"), "box.example.ts.net");
+        assert_eq!(host_of("[::1]:8787"), "[::1]");
     }
 
     #[test]
