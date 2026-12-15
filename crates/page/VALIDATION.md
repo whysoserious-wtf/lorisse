@@ -10,8 +10,8 @@ Human file; format: `docs/contract_spec.md`.
 
 This part is validated two ways:
 
-- **By the gate**: the program is started on a free port of the machine's own address and spoken to in HTTP, with a stand-in script that echoes, sleeps or fails; neither the network nor a browser is needed. Promise by promise, it is in the table at the end.
-- **By hand**: the steps come after Lorisse's try with a browser and the real script; she writes them here.
+- **By the gate**: the program is started on a free port of the machine's own address and spoken to in HTTP, with a stand-in script that echoes, sleeps, fails or hears; neither the network nor a browser is needed. Promise by promise, it is in the table at the end.
+- **By hand**: the steps come after Lorisse's try with a browser and the real scripts; she writes them here. The recording (the microphone, the button, the sound the page makes) is checked by hand only: the page's own code cannot run in a test.
 
 ## For the gate: one row a promise
 
@@ -31,7 +31,14 @@ For the gate, which checks that each promise of the contract has one row here, a
 | C-6.2 | without the token, with a wrong or a cut one, from another origin or `null`: refused, nothing run; from the page's own origin: answered. With the allowed origins given: one of them passes whatever the host; a wrong or missing origin runs nothing; the page under a foreign host: not found, no token; under the address bound or an allowed host: served; the origins as given, compared, and refused when malformed | 7 checks · output | — |
 | C-6.3 | other paths and methods: not found; a body over the size and a head over its size: refused, nothing run; a body at the size: taken; a request that cannot be read: refused, the program goes on | 7 checks · input | — |
 | C-6.4 | no file in the program's folder after sentences, an error and a refusal; one printed line a request, path and code, nothing of a sentence nor an answer | 1 check · writes | — |
-| Behaviour | the script not there, or a folder: the program does not start and names the path; an empty sentence runs nothing | 3 checks · output | — |
+| C-7.1 | without a hearing script: no button, nothing of the voice in the page, the sound's route not found; with one: one button, its drawing in the page, 72 px at least, its place beside the field on a wide screen and on a phone | 3 checks · output | the button on a phone, after Lorisse's try |
+| C-7.2 | the page's code holds the recording and waiting lines and the stop after one minute; the recording itself cannot run in a test | 1 check · output | the recording, after Lorisse's try |
+| C-7.3 | a sound reaches the hearing script unchanged, with no argument, and its text comes back; the page's code puts it after the field's text and does not send it | 2 checks · input | the text landing in the field, after Lorisse's try |
+| C-7.4 | another voice, a failure, a hearing past its time: one line each and nothing of what was printed; the sound and the sentence after it still answered | 1 check · output | after Lorisse's try |
+| C-7.5 | a sound without the token, with a wrong one, from another origin or `null`, or not from an allowed origin: refused, nothing run; a sound over its size refused, one at its size taken, a sentence keeping its own size; no file written, one printed line, nothing of the sound | 3 checks · input | — |
+| Behaviour | the script or the hearing script not there, or a folder: the program does not start and names the path; an empty sentence runs nothing | 5 checks · output | — |
+| Behaviour | the microphone refused by the browser: the page's code holds the line that says so | 1 check · output | after Lorisse's try |
+| Behaviour | a sound while another is heard: one line, nothing run, while a sentence still passes | 1 check · output | — |
 
 ## Run log
 

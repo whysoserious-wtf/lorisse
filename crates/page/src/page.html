@@ -33,7 +33,7 @@ textarea {
 }
 button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: .6rem; padding: .45rem .9rem; }
 button:disabled, textarea:disabled { opacity: .5; }
-</style>
+{{VOICE_STYLE}}</style>
 </head>
 <body>
 <header>
@@ -42,8 +42,8 @@ button:disabled, textarea:disabled { opacity: .5; }
 </header>
 <main id="log" aria-live="polite"></main>
 <p id="waiting" hidden>The agent is answering…</p>
-<footer>
-  <textarea id="field" rows="2" aria-label="Your sentence" placeholder="Write here"></textarea>
+{{VOICE_LINE}}<footer{{FOOTER_CLASS}}>
+{{VOICE_BUTTON}}  <textarea id="field" rows="2" aria-label="Your sentence" placeholder="Write here"></textarea>
   <button id="send" type="button">Send</button>
 </footer>
 <script>
@@ -135,6 +135,6 @@ newButton.addEventListener("click", () => {
   log.replaceChildren();
   field.focus();
 });
-</script>
+{{VOICE_SCRIPT}}</script>
 </body>
 </html>

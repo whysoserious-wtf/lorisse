@@ -1,0 +1,10 @@
+footer.voice { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "mic field send"; align-items: end; }
+footer.voice textarea { grid-area: field; align-self: stretch; }
+footer.voice #send { grid-area: send; }
+#mic { grid-area: mic; min-width: 72px; min-height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+#mic.recording { background: var(--failed); border-color: var(--failed); color: var(--bg); }
+#voice-line { padding: 0 1rem .5rem; margin: 0; color: var(--muted); }
+#voice-line.failed { color: var(--failed); }
+@media (max-width: 600px) {
+  footer.voice { grid-template-columns: 1fr auto; grid-template-areas: "field mic" "field send"; }
+}

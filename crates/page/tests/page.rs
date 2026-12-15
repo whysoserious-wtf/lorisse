@@ -97,13 +97,23 @@ impl Running {
 
     /// The same, under the `Host` given.
     fn send_as(&self, host: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Answer {
+        self.send_bytes(host, method, path, headers, body.as_bytes())
+    }
+
+    fn send_bytes(&self, host: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Answer {
         let mut raw = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\n", body.len());
         for (name, value) in headers {
             raw.push_str(&format!("{name}: {value}\r\n"));
         }
         raw.push_str("\r\n");
-        raw.push_str(body);
-        exchange(self.address, raw.as_bytes())
+        let mut raw = raw.into_bytes();
+        raw.extend_from_slice(body);
+        exchange(self.address, &raw)
+    }
+
+    /// A sound to `/hear`, with the token.
+    fn hear(&self, token: &str, sound: &[u8]) -> Answer {
+        self.send_bytes(&self.address.to_string(), "POST", "/hear", &[("X-Page-Token", token)], sound)
     }
 
     fn page(&self) -> Answer {
@@ -332,6 +342,184 @@ fn a_request_without_the_token_or_from_another_page_runs_nothing() {
     let headers = [say[0], say[1], ("X-Page-Token", &token), ("Origin", &own)];
     assert_eq!(page.send("POST", "/say", &headers, "hello").status, 200);
     assert_eq!(page.runs(), 1);
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, b| (hash ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// A sound as the page makes it: a WAV head, then every byte value, many times.
+fn a_sound(size: usize) -> Vec<u8> {
+    let mut sound = b"RIFF\x24\x7d\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\x3e\x00\x00".to_vec();
+    sound.extend((0..size.saturating_sub(sound.len())).map(|i| (i % 256) as u8));
+    sound.truncate(size);
+    sound
+}
+
+fn start_hearing(name: &str, extra: &[&str]) -> Running {
+    let mut words = vec!["--hear", SCRIPT];
+    words.extend_from_slice(extra);
+    start(name, &words)
+}
+
+#[test]
+fn without_a_hearing_script_there_is_no_button_and_no_route() {
+    let page = start("no-voice", &[]);
+    let token = page.token();
+    let html = page.page().text();
+    for word in ["mic", "<svg", "getUserMedia", "Recording", "/hear", "voice", "72px"] {
+        assert!(!html.contains(word), "the page holds {word}");
+    }
+    assert_eq!(page.hear(&token, &a_sound(1000)).status, 404);
+    assert_eq!(page.runs(), 0);
+}
+
+#[test]
+fn with_a_hearing_script_the_page_holds_one_large_button_and_its_lines() {
+    let page = start_hearing("voice-page", &[]);
+    let html = page.page().text();
+    assert_eq!(html.matches("id=\"mic\"").count(), 1);
+    for word in ["<svg", "min-width: 72px", "min-height: 72px", "<footer class=\"voice\">", "\"mic field send\"", "\"field mic\" \"field send\""] {
+        assert!(html.contains(word), "the page lacks {word}");
+    }
+    for word in ["Recording…", "Waiting for the text…", "Another voice: nothing written.", "refuses the microphone"] {
+        assert!(html.contains(word), "the page lacks {word}");
+    }
+    for word in ["getUserMedia", "OfflineAudioContext(1, frames, 16000)", "setUint16(34, 16, true)", "MOST_MILLISECONDS = 60000"] {
+        assert!(html.contains(word), "the page lacks {word}");
+    }
+    assert!(html.contains("field.value = field.value === \"\" ? text : field.value + \" \" + text"));
+    for word in ["http:", "https:", "src=", "href=", "url(", "innerHTML", "outerHTML", "insertAdjacentHTML"] {
+        assert!(!html.contains(word), "the page holds {word}");
+    }
+    let hearing = html.split("async function hearSound").nth(1).unwrap();
+    assert!(!hearing.contains("say()") && !hearing.contains("\"/say\""), "the text heard is sent by itself");
+}
+
+#[test]
+fn a_sound_reaches_the_hearing_script_unchanged_and_its_text_comes_back() {
+    let page = start_hearing("voice-heard", &[]);
+    let token = page.token();
+    let sound = a_sound(300_000);
+    let answer = page.hear(&token, &sound);
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.text(), format!("heard 300000 bytes {:016x}", fnv(&sound)));
+    assert_eq!(page.runs(), 1);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(std::fs::read_dir(&page.home).unwrap().count(), 0, "a file was written");
+    let printed = page.printed.lock().unwrap().clone();
+    assert_eq!(printed, vec!["GET / 200", "POST /hear 200"]);
+}
+
+#[test]
+fn another_voice_a_failure_and_a_hearing_past_its_time_give_one_line_and_nothing_printed() {
+    let page = start_hearing("voice-fail", &["--hear-seconds", "1"]);
+    let token = page.token();
+    let other = page.hear(&token, b"VOICE-OTHER and then some");
+    assert_eq!(other.status, 422);
+    assert_eq!(other.text(), "Another voice: nothing written.");
+    let failed = page.hear(&token, b"VOICE-FAIL");
+    assert_eq!(failed.status, 502);
+    let since = Instant::now();
+    let late = page.hear(&token, b"VOICE-SLEEP");
+    assert!(since.elapsed() < Duration::from_secs(3), "stopped only after {:?}", since.elapsed());
+    assert_eq!(late.status, 504);
+    for answer in [&other, &failed, &late] {
+        one_line(&answer.text());
+        assert!(!answer.text().contains("SECRET") && !answer.text().contains("heard"));
+    }
+    assert_eq!(page.hear(&token, &a_sound(100)).status, 200);
+    let id = page.conversation(&token);
+    assert_eq!(page.say(&token, &id, true, "still here").status, 200);
+}
+
+#[test]
+fn a_sound_over_its_size_is_refused_and_a_sentence_keeps_its_own() {
+    let page = start_hearing("voice-size", &[]);
+    let token = page.token();
+    let over = page.hear(&token, &a_sound(4 * 1024 * 1024 + 1));
+    assert_eq!(over.status, 413);
+    one_line(&over.text());
+    assert_eq!(page.runs(), 0);
+    let just = page.hear(&token, &a_sound(4 * 1024 * 1024));
+    assert_eq!(just.status, 200);
+    assert!(just.text().starts_with("heard 4194304 bytes"));
+    let id = page.conversation(&token);
+    assert_eq!(page.say(&token, &id, true, &"a".repeat(64 * 1024 + 1)).status, 413);
+    assert_eq!(page.hear(&token, b"").status, 400);
+    assert_eq!(page.runs(), 1);
+}
+
+#[test]
+fn a_sound_without_the_token_or_from_another_page_runs_nothing() {
+    let page = start_hearing("voice-origin", &[]);
+    let token = page.token();
+    let host = page.address.to_string();
+    let sound = a_sound(1000);
+    let wrong = "0".repeat(64);
+    let refused = [
+        page.send_bytes(&host, "POST", "/hear", &[], &sound),
+        page.send_bytes(&host, "POST", "/hear", &[("X-Page-Token", &wrong)], &sound),
+        page.send_bytes(&host, "POST", "/hear", &[("X-Page-Token", &token), ("Origin", "http://evil.example")], &sound),
+        page.send_bytes(&host, "POST", "/hear", &[("X-Page-Token", &token), ("Origin", "null")], &sound),
+    ];
+    for answer in refused {
+        assert_eq!(answer.status, 403);
+        one_line(&answer.text());
+    }
+    assert_eq!(page.runs(), 0);
+    let own = format!("http://{host}");
+    let from_page = page.send_bytes(&host, "POST", "/hear", &[("X-Page-Token", &token), ("Origin", &own)], &sound);
+    assert_eq!(from_page.status, 200);
+    let allowed = start_hearing("voice-origins", &["--origin", ALLOWED]);
+    let token = allowed.token();
+    let headers = |origin| [("X-Page-Token", token.clone()), ("Origin", String::from(origin))];
+    for (origin, status) in [(ALLOWED, 200), ("http://evil.example", 403)] {
+        let h = headers(origin);
+        let h: Vec<(&str, &str)> = h.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        assert_eq!(allowed.send_bytes("anything", "POST", "/hear", &h, &sound).status, status, "{origin}");
+    }
+    assert_eq!(allowed.hear(&token, &sound).status, 403);
+    assert_eq!(allowed.runs(), 1);
+}
+
+#[test]
+fn a_second_sound_while_one_is_heard_is_refused_while_a_sentence_still_passes() {
+    let page = Arc::new(start_hearing("voice-busy", &[]));
+    let token = page.token();
+    let id = page.conversation(&token);
+    let (first_page, first_token) = (Arc::clone(&page), token.clone());
+    let first = std::thread::spawn(move || first_page.hear(&first_token, b"VOICE-SLEEP").text());
+    let since = Instant::now();
+    while page.runs() == 0 {
+        assert!(since.elapsed() < Duration::from_secs(20), "the first sound was never heard");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let second = page.hear(&token, &a_sound(100));
+    assert_eq!(second.status, 409);
+    one_line(&second.text());
+    let sentence = page.say(&token, &id, true, "meanwhile");
+    assert_eq!(sentence.status, 200);
+    assert!(sentence.text().ends_with("input:meanwhile"));
+    assert_eq!(page.runs(), 2);
+    assert!(first.join().unwrap().starts_with("heard 11 bytes"));
+}
+
+#[test]
+fn a_missing_hearing_script_stops_the_program_and_names_it() {
+    let folder = fresh_folder("missing-hearing");
+    let missing = folder.join("no-such-hearing");
+    let output = Command::new(PROGRAM)
+        .args(["--ask", SCRIPT, "--listen", "127.0.0.1:0", "--hear"])
+        .arg(&missing)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(output.status.code().is_some_and(|c| c != 0));
+    let said = String::from_utf8(output.stderr).unwrap();
+    one_line(&said);
+    assert!(said.contains(&missing.display().to_string()), "{said}");
+    assert!(output.stdout.is_empty());
 }
 
 const ALLOWED: &str = "https://lorisse-vps.example.ts.net";

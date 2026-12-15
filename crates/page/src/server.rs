@@ -1,4 +1,4 @@
-//! The three routes, the token and the origin, one sentence at a time.
+//! The routes, the token and the origin; one sentence at a time, one sound at a time.
 
 use crate::ask::{self, Outcome};
 use crate::http::{self, Fault, Reply, Request};
@@ -17,10 +17,17 @@ use std::time::Duration;
 pub const MAX_BODY: usize = 64 * 1024;
 /// The time a client has to send its whole request.
 const READ_LIMIT: Duration = Duration::from_secs(10);
+/// The largest sound taken, and the time to send it.
+pub const MAX_SOUND: usize = 4 * 1024 * 1024;
+const SOUND_READ_LIMIT: Duration = Duration::from_secs(60);
 const WRITE_LIMIT: Duration = Duration::from_secs(30);
 const TOKEN_HEADER: &str = "x-page-token";
 
 const PAGE: &str = include_str!("page.html");
+const VOICE_STYLE: &str = include_str!("voice.css");
+const VOICE_LINE: &str = include_str!("voice_line.html");
+const VOICE_BUTTON: &str = include_str!("voice_button.html");
+const VOICE_SCRIPT: &str = include_str!("voice.js");
 const PAGE_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
      connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
@@ -35,6 +42,22 @@ struct State {
     origins: Vec<String>,
     /// The address bound, as a `Host` header names it.
     listening: String,
+    /// From `--hear`; none: no voice, `/hear` not found.
+    hear: Option<PathBuf>,
+    hear_seconds: u64,
+    hearing: AtomicBool,
+}
+
+/// The page, with the voice's parts only when there is a hearing script.
+fn render(title: &str, token: &str, voice: bool) -> String {
+    let pick = |piece: &'static str| if voice { piece } else { "" };
+    PAGE.replace("{{VOICE_STYLE}}", pick(VOICE_STYLE))
+        .replace("{{FOOTER_CLASS}}", pick(" class=\"voice\""))
+        .replace("{{VOICE_LINE}}", pick(VOICE_LINE))
+        .replace("{{VOICE_BUTTON}}", pick(VOICE_BUTTON))
+        .replace("{{VOICE_SCRIPT}}", pick(VOICE_SCRIPT))
+        .replace("{{TITLE}}", &escape(title))
+        .replace("{{TOKEN}}", token)
 }
 
 pub fn run(options: Options) -> Result<(), String> {
@@ -42,7 +65,7 @@ pub fn run(options: Options) -> Result<(), String> {
         .map_err(|e| format!("lorisse-page: cannot listen on {}: {e}", options.listen))?;
     let address = listener.local_addr().map_err(|e| format!("lorisse-page: {e}"))?;
     let token = random::token();
-    let page = PAGE.replace("{{TITLE}}", &escape(&options.title)).replace("{{TOKEN}}", &token);
+    let page = render(&options.title, &token, options.hear.is_some());
     let state = Arc::new(State {
         script: options.ask,
         seconds: options.seconds,
@@ -52,6 +75,9 @@ pub fn run(options: Options) -> Result<(), String> {
         busy: AtomicBool::new(false),
         origins: options.origins,
         listening: address.to_string(),
+        hear: options.hear,
+        hear_seconds: options.hear_seconds,
+        hearing: AtomicBool::new(false),
     });
     print_line(&format!("listening on http://{address}"));
     for connection in listener.incoming() {
@@ -71,7 +97,14 @@ fn print_line(line: &str) {
 
 fn serve(mut stream: TcpStream, state: &State) {
     let _ = stream.set_write_timeout(Some(WRITE_LIMIT));
-    let (what, reply) = match http::read_request(&mut stream, MAX_BODY, READ_LIMIT) {
+    let body_rule = |request: &Request| {
+        if state.hear.is_some() && request.method == "POST" && route_path(request) == "/hear" {
+            (MAX_SOUND, SOUND_READ_LIMIT)
+        } else {
+            (MAX_BODY, READ_LIMIT)
+        }
+    };
+    let (what, reply) = match http::read_request(&mut stream, READ_LIMIT, body_rule) {
         Ok(request) => {
             let reply = route(&request, state);
             (format!("{} {}", request.method, printable(&request.path)), reply)
@@ -90,12 +123,16 @@ fn printable(path: &str) -> String {
     path.chars().filter(|c| c.is_ascii_graphic()).take(100).collect()
 }
 
+fn route_path(request: &Request) -> &str {
+    request.path.split('?').next().unwrap_or("")
+}
+
 fn route(request: &Request, state: &State) -> Reply {
-    let path = request.path.split('?').next().unwrap_or("");
-    match (request.method.as_str(), path) {
+    match (request.method.as_str(), route_path(request)) {
         ("GET", "/") if served_under_its_name(request, state) => page(state),
         ("POST", "/new") => new_conversation(request, state),
         ("POST", "/say") => say(request, state),
+        ("POST", "/hear") if state.hear.is_some() => hear(request, state),
         _ => Reply::text(404, "Not found."),
     }
 }
@@ -163,7 +200,7 @@ fn new_conversation(request: &Request, state: &State) -> Reply {
     }
 }
 
-/// Frees the one turn when the sentence is answered, whatever happened.
+/// Frees a turn (the sentence's, or the sound's) when it ends, whatever happened.
 struct Turn<'a>(&'a AtomicBool);
 
 impl Drop for Turn<'_> {
@@ -196,12 +233,41 @@ fn say(request: &Request, state: &State) -> Reply {
         return Reply::text(409, "Wait: the agent is still answering the last sentence.");
     }
     let _turn = Turn(&state.busy);
-    match ask::run(&state.script, first, id, sentence, Duration::from_secs(state.seconds)) {
+    let word = if first { "new" } else { "continue" };
+    match ask::run(&state.script, &[word, id], sentence.as_bytes(), Duration::from_secs(state.seconds)) {
         Outcome::Answer(answer) => Reply::text(200, answer),
-        Outcome::Failed => Reply::text(502, "The agent failed on this sentence."),
+        Outcome::Failed(_) => Reply::text(502, "The agent failed on this sentence."),
         Outcome::NotStarted => Reply::text(502, "The agent could not be started."),
         Outcome::TimedOut => {
             Reply::text(504, format!("The agent took longer than {} seconds and was stopped.", state.seconds))
+        }
+    }
+}
+
+/// The hearing script's code for a voice that is not the person's.
+const ANOTHER_VOICE: i32 = 3;
+
+fn hear(request: &Request, state: &State) -> Reply {
+    let Some(script) = &state.hear else {
+        return Reply::text(404, "Not found.");
+    };
+    if !from_the_page(request, state) {
+        return Reply::text(403, NOT_FROM_THE_PAGE);
+    }
+    if request.body.is_empty() {
+        return Reply::text(400, "An empty sound: nothing was run.");
+    }
+    if state.hearing.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return Reply::text(409, "Wait: the last sound is still being heard.");
+    }
+    let _turn = Turn(&state.hearing);
+    match ask::run(script, &[], &request.body, Duration::from_secs(state.hear_seconds)) {
+        Outcome::Answer(text) => Reply::text(200, text),
+        Outcome::Failed(Some(ANOTHER_VOICE)) => Reply::text(422, "Another voice: nothing written."),
+        Outcome::Failed(_) => Reply::text(502, "The hearing failed on this sound."),
+        Outcome::NotStarted => Reply::text(502, "The hearing could not be started."),
+        Outcome::TimedOut => {
+            Reply::text(504, format!("The hearing took longer than {} seconds and was stopped.", state.hear_seconds))
         }
     }
 }
@@ -246,8 +312,12 @@ mod tests {
     }
 
     #[test]
-    fn the_page_has_its_two_places_to_fill() {
-        assert!(PAGE.contains("{{TITLE}}"));
-        assert!(PAGE.contains("{{TOKEN}}"));
+    fn the_page_has_its_places_to_fill_and_fills_them_all() {
+        for place in ["{{TITLE}}", "{{TOKEN}}", "{{VOICE_STYLE}}", "{{FOOTER_CLASS}}", "{{VOICE_LINE}}", "{{VOICE_BUTTON}}", "{{VOICE_SCRIPT}}"] {
+            assert!(PAGE.contains(place), "{place}");
+        }
+        for voice in [false, true] {
+            assert!(!render("t", "abc", voice).contains("{{"));
+        }
     }
 }

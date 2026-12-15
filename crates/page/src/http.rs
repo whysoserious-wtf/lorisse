@@ -32,9 +32,15 @@ pub enum Fault {
     Gone,
 }
 
-/// Reads one request; the whole of it must arrive within `limit`.
-pub fn read_request(stream: &mut TcpStream, max_body: usize, limit: Duration) -> Result<Request, Fault> {
-    let deadline = Instant::now() + limit;
+/// Reads one request: its head within `limit`; then `body_rule`, given the head,
+/// says the largest body taken and the time the whole request has, from its start.
+pub fn read_request(
+    stream: &mut TcpStream,
+    limit: Duration,
+    body_rule: impl Fn(&Request) -> (usize, Duration),
+) -> Result<Request, Fault> {
+    let start = Instant::now();
+    let mut deadline = start + limit;
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let head_end = loop {
@@ -55,9 +61,11 @@ pub fn read_request(stream: &mut TcpStream, max_body: usize, limit: Duration) ->
     }
     let mut request = parse_head(&buf[..head_end])?;
     let length = body_length(&request)?;
+    let (max_body, whole) = body_rule(&request);
     if length > max_body {
         return Err(Fault::TooLarge);
     }
+    deadline = start + whole;
     let mut body = buf[head_end + 4..].to_vec();
     while body.len() < length {
         let n = read_some(stream, &mut chunk, deadline)?;
@@ -168,6 +176,7 @@ fn reason(status: u16) -> &'static str {
         404 => "Not Found",
         409 => "Conflict",
         413 => "Content Too Large",
+        422 => "Unprocessable Content",
         502 => "Bad Gateway",
         504 => "Gateway Timeout",
         _ => "Unknown",
@@ -197,9 +206,10 @@ pub fn write_reply(out: &mut impl Write, reply: &Reply) -> std::io::Result<()> {
 pub fn close(mut stream: TcpStream) {
     let _ = stream.shutdown(Shutdown::Write);
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-    let mut sink = [0u8; 4096];
+    let until = Instant::now() + Duration::from_secs(3);
+    let mut sink = [0u8; 16 * 1024];
     let mut taken = 0usize;
-    while taken < 1 << 20 {
+    while taken < 8 << 20 && Instant::now() < until {
         match stream.read(&mut sink) {
             Ok(0) | Err(_) => break,
             Ok(n) => taken += n,

@@ -1,5 +1,5 @@
-//! Runs the script for one sentence: `<ask> new|continue <id>`, the sentence
-//! on its input, its output read whole, stopped when the time runs out.
+//! Runs a script once: its arguments as a list, no shell; what it is given on
+//! its input, closed after it; its output read whole; stopped when the time runs out.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -12,19 +12,18 @@ use std::time::{Duration, Instant};
 pub enum Outcome {
     /// Ended with code 0: what it printed, as UTF-8, bytes that are not replaced.
     Answer(String),
-    /// Ended on another code.
-    Failed,
+    /// Ended on another code, when there is one.
+    Failed(Option<i32>),
     /// Still running when the time ran out: stopped.
     TimedOut,
     /// Could not be started at all.
     NotStarted,
 }
 
-pub fn run(script: &Path, first: bool, id: &str, sentence: &str, limit: Duration) -> Outcome {
+pub fn run(script: &Path, args: &[&str], input: &[u8], limit: Duration) -> Outcome {
     let deadline = Instant::now() + limit;
     let spawned = Command::new(script)
-        .arg(if first { "new" } else { "continue" })
-        .arg(id)
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -33,14 +32,14 @@ pub fn run(script: &Path, first: bool, id: &str, sentence: &str, limit: Duration
         Ok(child) => child,
         Err(_) => return Outcome::NotStarted,
     };
-    let (Some(mut input), Some(mut output)) = (child.stdin.take(), child.stdout.take()) else {
+    let (Some(mut stdin), Some(mut output)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();
         let _ = child.wait();
         return Outcome::NotStarted;
     };
-    let sentence = sentence.as_bytes().to_vec();
+    let input = input.to_vec();
     thread::spawn(move || {
-        let _ = input.write_all(&sentence);
+        let _ = stdin.write_all(&input);
     });
     let (sender, received) = mpsc::channel();
     thread::spawn(move || {
@@ -57,12 +56,12 @@ pub fn run(script: &Path, first: bool, id: &str, sentence: &str, limit: Duration
                     Err(_) => Outcome::TimedOut,
                 };
             }
-            Ok(Some(_)) => return Outcome::Failed,
+            Ok(Some(status)) => return Outcome::Failed(status.code()),
             Ok(None) => {}
             Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Outcome::Failed;
+                return Outcome::Failed(None);
             }
         }
         if Instant::now() >= deadline {

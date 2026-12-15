@@ -3,10 +3,11 @@
 use std::path::PathBuf;
 
 pub const USAGE: &str = "usage: lorisse-page --ask <path> [--listen <address:port>] [--title <text>] \
-     [--seconds <n>] [--origin <scheme://host[:port]>]...";
+     [--seconds <n>] [--origin <scheme://host[:port]>]... [--hear <path>] [--hear-seconds <n>]";
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8787";
 pub const DEFAULT_TITLE: &str = "Lorisse";
 pub const DEFAULT_SECONDS: u64 = 120;
+pub const DEFAULT_HEAR_SECONDS: u64 = 30;
 const MOST_SECONDS: u64 = 24 * 60 * 60;
 
 #[derive(Debug)]
@@ -17,6 +18,9 @@ pub struct Options {
     pub seconds: u64,
     /// The allowed origins, written as `origin` writes them; none: the page's own.
     pub origins: Vec<String>,
+    /// The script that turns a sound into text; none: no voice at all.
+    pub hear: Option<PathBuf>,
+    pub hear_seconds: u64,
 }
 
 /// An origin as compared: no trailing slash, capitals ignored.
@@ -49,23 +53,18 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
     let mut title = DEFAULT_TITLE.to_string();
     let mut seconds = DEFAULT_SECONDS;
     let mut origins = Vec::new();
+    let mut hear = None;
+    let mut hear_seconds = DEFAULT_HEAR_SECONDS;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--ask" => ask = Some(PathBuf::from(value(&mut args, &arg)?)),
             "--listen" => listen = value(&mut args, &arg)?,
             "--title" => title = value(&mut args, &arg)?,
-            "--seconds" => {
-                let given = value(&mut args, &arg)?;
-                seconds = given
-                    .parse::<u64>()
-                    .ok()
-                    .filter(|n| (1..=MOST_SECONDS).contains(n))
-                    .ok_or_else(|| {
-                        format!("lorisse-page: --seconds takes a whole number from 1 to {MOST_SECONDS}, not {given}")
-                    })?;
-            }
+            "--seconds" => seconds = whole_seconds(&value(&mut args, &arg)?, &arg)?,
             "--origin" => origins.push(checked_origin(&value(&mut args, &arg)?)?),
+            "--hear" => hear = Some(PathBuf::from(value(&mut args, &arg)?)),
+            "--hear-seconds" => hear_seconds = whole_seconds(&value(&mut args, &arg)?, &arg)?,
             other => return Err(format!("lorisse-page: unknown option {other}. {USAGE}")),
         }
     }
@@ -73,7 +72,20 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
     if !ask.is_file() {
         return Err(format!("lorisse-page: the script is not a file: {}", ask.display()));
     }
-    Ok(Options { ask, listen, title, seconds, origins })
+    if let Some(hear) = &hear {
+        if !hear.is_file() {
+            return Err(format!("lorisse-page: the hearing script is not a file: {}", hear.display()));
+        }
+    }
+    Ok(Options { ask, listen, title, seconds, origins, hear, hear_seconds })
+}
+
+fn whole_seconds(given: &str, name: &str) -> Result<u64, String> {
+    given
+        .parse::<u64>()
+        .ok()
+        .filter(|n| (1..=MOST_SECONDS).contains(n))
+        .ok_or_else(|| format!("lorisse-page: {name} takes a whole number from 1 to {MOST_SECONDS}, not {given}"))
 }
 
 fn value(args: &mut impl Iterator<Item = String>, name: &str) -> Result<String, String> {
@@ -99,6 +111,20 @@ mod tests {
         assert_eq!(options.title, "Lorisse");
         assert_eq!(options.seconds, 120);
         assert!(options.origins.is_empty());
+        assert!(options.hear.is_none());
+        assert_eq!(options.hear_seconds, 30);
+    }
+
+    #[test]
+    fn a_hearing_script_is_taken_with_its_time_and_a_missing_one_is_named() {
+        let file = a_file();
+        let options = parse(line(&["--ask", &file, "--hear", &file, "--hear-seconds", "7"])).unwrap();
+        assert_eq!(options.hear.as_deref(), Some(std::path::Path::new(&file)));
+        assert_eq!(options.hear_seconds, 7);
+        let error = parse(line(&["--ask", &file, "--hear", "/no/such/hearing"])).unwrap_err();
+        assert!(error.contains("/no/such/hearing"), "{error}");
+        assert!(parse(line(&["--ask", &file, "--hear-seconds", "0"])).is_err());
+        assert!(parse(line(&["--ask", &file, "--hear"])).is_err());
     }
 
     #[test]
