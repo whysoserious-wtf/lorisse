@@ -61,6 +61,7 @@ We want the person to speak instead of typing, with one large button, and to see
 - **C-7.3** The sound is given to the hearing script as its input, in one plain format the page makes itself; what the script prints lands in the line to write in, after what is already there. It is never sent by itself: the person sends it, or corrects it first.
 - **C-7.4** A hearing script that says the voice is not the person's gives one line that says so, and nothing lands in the line. Any other failure, or a script past its time, gives one line too; the line to write in still works.
 - **C-7.5** A sound is taken only from the page the program served, as a sentence is (C-6.2), up to a size of its own. The program keeps no sound: none is written, none is logged.
+- **C-7.6** While the button records, the page shows in the line what was heard so far, as a guess, told apart from the person's own text; the line cannot be typed in meanwhile. At the stop the text of the whole sound takes the guess's place, and the line is the person's again. A guess that fails says nothing and changes nothing: only the hearing at the stop can refuse a voice or say it failed.
 
 ## 8. Behaviour
 
