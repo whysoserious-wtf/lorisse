@@ -11,7 +11,7 @@ Human file; format: `docs/contract_spec.md`.
 This part is validated two ways:
 
 - **By the gate**: the service is started on a free port of the machine's own address with a fake engine that chooses a voice and a text by the sound's first sample; no model, no graphics card, no microphone is needed. Promise by promise, it is in the table at the end.
-- **By hand**: the steps come after Lorisse's try with the real models and the microphone; she writes them here.
+- **By hand**: the steps come after Lorisse's try with the real models and the microphone; she writes them here. Learning a voice through a real device (C-5.4, the tablet's microphone) is the owner's own step by hand: the gate learns only from a sound made for it.
 
 ## For the gate: one row a promise
 
@@ -26,8 +26,10 @@ For the gate, which checks that each promise of the contract has one row here, a
 | C-5.1 | a voice print kept as a name and numbers only and read back; a damaged line left aside; the names a voice may take. The phrase said at the microphone is by hand | 3 checks · writes | after Lorisse's try |
 | C-5.2 | started for one name: its voice gets text, another voice and an unknown one get 403, one line, no text; started for two names, both get text | 1 check · output | — |
 | C-5.3 | started for no name: an unknown voice gets its text and `unknown`, a taught one its name | 1 check · output | — |
+| C-5.4 | started to learn a name: the first sound of 8 s or more learned, 200, one line, `X-Voice: learned`, no speech hearing, the print added to the voices' file beside the voices there; the sound after heard as usual and accepted for that name, `--only` kept as given; a sound too short, silent or with no print: 422, one line, the learning still waits; no path, query or header teaches a voice to a program started without it; a bad name, or the option twice, does not start; `--only` takes the name to learn. Learning through a real device's microphone is the owner's step by hand | 5 checks · writes | the owner's, through the tablet |
 | C-6.1 | the machine's own address when none is given; bound there, it answers, and nothing on another address of the machine (skipped with a line when it has none) | 2 checks · output | — |
 | C-6.2 | after sounds of each kind, a refusal and a request it cannot read: no file in the program's folder; one printed line a request, method, path, code and time, nothing of a text nor a name | 1 check · writes | — |
+| C-6.4 | one line of numbers after the request's line for an accepted sound, a refused one, a silence, an open one and one with no print: its seconds, peak, mean, score (`-` when none), the outcome, both times, the count of characters, and neither the text nor a name; a score given is printed with two decimals; a sound not read gets no line; the line's numbers worked out on a known sound | 3 checks · output | after Lorisse's try |
 | C-6.3 | `GET /ready` answered; other paths and methods: 404, nothing heard; a request it cannot read: 400, the service goes on; the start line takes only its options | 3 checks · input | — |
 | Behaviour | a speech model, a voice-print model, or one named elsewhere, not there: the program does not start and names the file; silence: an empty text, `unknown`, no engine asked; nothing said by the speech model: an empty text, `unknown` | 3 checks · output | after Lorisse's try |
 

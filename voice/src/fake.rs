@@ -1,13 +1,18 @@
 //! A fake engine for the tests: no model, no graphics card. It reads the sound's first sample.
 //!
 //! 0.1 (3277 as 16 bits): anna, 0.90 · 0.2: bob, 0.80 · 0.3: a stranger, anna at 0.20 ·
-//! 0.4: anna, nothing said · 0.5: anna, waits for `go` before it answers · else: anna.
+//! 0.4: anna, nothing said · 0.5: anna, waits for `go` before it answers ·
+//! 0.6: the voice of the prints learned, none before · 0.7: no print can be drawn · else: anna.
 //! The text is `heard <n> samples` (`<who>` named in it), so a test sees it came through.
 
 use crate::engine::Engine;
+use crate::voices::{self, Voices};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+/// The print the fake "draws" from any sound it can draw one from.
+pub const PRINT: [f32; 3] = [1.0, 0.0, 0.0];
 
 pub struct Fake {
     /// How many times a question was asked.
@@ -15,11 +20,15 @@ pub struct Fake {
     /// For the slow sound: told when it starts, then waits for a word on `go`.
     pub started: Option<Sender<()>>,
     pub go: Option<Receiver<()>>,
+    /// The score to give in place of the marker's, when set.
+    pub score: Option<f32>,
+    /// The prints learned while it runs.
+    pub learned: Arc<Mutex<Voices>>,
 }
 
 impl Fake {
     pub fn new() -> Fake {
-        Fake { asked: Arc::new(AtomicUsize::new(0)), started: None, go: None }
+        Fake { asked: Arc::new(AtomicUsize::new(0)), started: None, go: None, score: None, learned: Arc::default() }
     }
 }
 
@@ -50,16 +59,31 @@ impl Engine for Fake {
             }
             2 => Ok(format!("heard {} samples from bob", sound.len())),
             3 => Ok(format!("heard {} samples from a stranger", sound.len())),
+            6 => Ok(format!("heard {} samples from the voice learned", sound.len())),
             _ => Ok(format!("heard {} samples from anna", sound.len())),
         }
     }
 
     fn whose(&mut self, sound: &[f32]) -> Result<Option<(String, f32)>, String> {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        Ok(Some(match marker(sound) {
-            2 => ("bob".to_string(), 0.8),
-            3 => ("anna".to_string(), 0.2),
-            _ => ("anna".to_string(), 0.9),
-        }))
+        let found = match marker(sound) {
+            2 => Some(("bob".to_string(), 0.8)),
+            3 => Some(("anna".to_string(), 0.2)),
+            6 => voices::closest(&self.learned.lock().unwrap(), &PRINT),
+            7 => return Err("no print can be drawn".into()),
+            _ => Some(("anna".to_string(), 0.9)),
+        };
+        Ok(found.map(|(name, score)| (name, self.score.unwrap_or(score))))
+    }
+
+    fn print(&mut self, sound: &[f32]) -> Result<Vec<f32>, String> {
+        match marker(sound) {
+            7 => Err("no print can be drawn".into()),
+            _ => Ok(PRINT.to_vec()),
+        }
+    }
+
+    fn learn(&mut self, name: &str, print: Vec<f32>) {
+        self.learned.lock().unwrap().push((name.to_string(), print));
     }
 }

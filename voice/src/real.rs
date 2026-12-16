@@ -61,4 +61,12 @@ impl Engine for Real {
         let print = print_of(&mut self.extractor, sound)?;
         Ok(voices::closest(&self.voices, &print))
     }
+
+    fn print(&mut self, sound: &[f32]) -> Result<Vec<f32>, String> {
+        print_of(&mut self.extractor, sound)
+    }
+
+    fn learn(&mut self, name: &str, print: Vec<f32>) {
+        self.voices.push((name.to_string(), print));
+    }
 }

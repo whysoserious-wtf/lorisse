@@ -30,13 +30,14 @@ voice/
 
 ## The three start lines
 ```text
-lorisse-voice serve --model <speech model file> [--listen <address:port>] [--only <name>]... [--seconds <n>] [--same <score>]
+lorisse-voice serve --model <speech model file> [--listen <address:port>] [--only <name>]... [--seconds <n>] [--same <score>] [--teach-next <name>]
 lorisse-voice teach <name> --model <speech model file>
 lorisse-voice hear <file.wav> --model <speech model file>
 ```
 Each also takes `--voice-model <file>` and `--voices <file>`, when they are not beside the speech model.
 
 - **serve**: loads both models once, prints `listening on http://<address>` then `known voices: <names>`, and answers until it is stopped.
+- **serve --teach-next `<name>`**: the same, and it prints `waiting to learn a voice: ...`. The first sound of eight seconds or more becomes one more voice print under the name, added to the voices' file as `teach` adds it; that sound gets no text. The name need not be taught yet, and may be given to `--only` too.
 - **teach**: Enter starts, Enter stops; a phrase of twenty seconds or so (eight at least) said at the machine's microphone becomes a voice print kept under the name. Only the voice-print model is loaded; `--model` says where the files sit.
 - **hear**: one WAV heard once; the closest voice, its score and the text are printed, for a try by hand.
 
@@ -53,6 +54,21 @@ Each also takes `--voice-model <file>` and `--voices <file>`, when they are not 
 | the speech model failing on a sound | 500, one line |
 | `GET /ready` | 200 `ready` |
 | anything else | 404 |
+
+Started with `--teach-next`, until a voice is learned, `POST /hear` answers instead:
+
+| Request | Answer |
+|---|---|
+| a sound of 8 seconds or more, with speech in it | 200, `Voice learned; the next sound is heard as usual.`, `X-Voice: learned`; no text heard |
+| a sound shorter, or silent, or no print drawn from it | 422, one line that says 8 seconds are needed; the next sound is still the one to learn |
+| the voices' file cannot be written | 500, one line; the next sound is still the one to learn |
+
+No route, field or header asks for a learning: only the start line does.
+
+## Teach a voice through a device
+1. Start `serve` with `--teach-next <name>` (and `--only <name>` as usual, if wanted).
+2. On the device, say twenty seconds or so in a normal voice and send it as one sound; the answer says `Voice learned`.
+3. Speak as usual: from the next sound the voice is known through that device's microphone. Starting again without `--teach-next` keeps the print, which is in the voices' file.
 
 A hearing script asks it with one line; the sound on its input, the text on its output:
 
@@ -86,10 +102,15 @@ The tests need no model, no graphics card and no microphone.
 ## Chosen, not promised
 The choices of this build, for whoever works on the code; another can be made without the contract changing.
 - `--listen`: `127.0.0.1:8788`; `--seconds`: 60, from 1 to 120 (a body of 4 MiB holds a little over 130 seconds); `--same`: 0.5, from 0 to 1.
-- `--only` takes names taught: a name not in the voices' file stops the program at its start. A voice's name is 1 to 40 letters, digits, `-` or `_`; in `X-Voice`, a byte that is not printable ASCII is written `%XX`.
+- `--only` takes names taught, or the name of `--teach-next`: another name not in the voices' file stops the program at its start. `--teach-next` is given once at most. A voice's name is 1 to 40 letters, digits, `-` or `_`; in `X-Voice`, a byte that is not printable ASCII is written `%XX`.
 - Silence, told before any engine runs: a sound under 0.3 s, or never above 1 % of the full scale. The speech model answering an empty text counts as nothing said too.
 - Whose voice is asked first; with `--only`, a voice refused is never turned into text. A voice print that cannot be drawn (a sound too short for it) counts as `unknown`, score 0.
 - One sound at a time for the whole program. A request has 30 seconds to arrive whole; a head over 16 KiB is refused.
 - Every answer: `Connection: close`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.
-- The printed lines: the two at the start, then `<method> <path> <code> <n> ms` a request (`- -` for one it could not read); never a sound, a text or a name. `hear` prints its text: it is a try by hand, not the service.
+- The printed lines: the two at the start (three with `--teach-next`), then `<method> <path> <code> <n> ms` a request (`- -` for one it could not read); never a sound, a text or a name. `hear` prints its text: it is a try by hand, not the service.
+- The line of numbers: after the line of a `POST /hear` whose sound was read and not told to wait, one more line:
+  ```text
+  sound 4.2 s, peak 0.31, mean 0.04, score 0.71, accepted, voice 38 ms, speech 912 ms, 64 chars
+  ```
+  The seconds; the peak and the mean (the root of the mean square), each a part of full scale; the closest voice's score, `-` when none is taught or no print could be drawn; `accepted` or `refused` (with `--only`), `open` (without), `silence`, or `learned` / `not-learned` while a voice is to learn; the milliseconds of the voice hearing and of the speech hearing (0 when not run); the count of characters of the text. A quiet microphone shows a low peak and mean, a voice not known a low score, a slow model a long speech time.
 - Built without the feature `engines`, the program checks the models are there, then says it cannot hear and stops.

@@ -3,7 +3,8 @@
 
 use lorisse_voice::fake::Fake;
 use lorisse_voice::options;
-use lorisse_voice::server::{self, Log, Settings};
+use lorisse_voice::server::{self, Learn, Log, Settings};
+use lorisse_voice::voices::Voices;
 use std::io::{Cursor, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -20,15 +21,18 @@ const BOB: f32 = 0.2;
 const STRANGER: f32 = 0.3;
 const NOTHING_SAID: f32 = 0.4;
 const SLOW: f32 = 0.5;
+const LEARNED: f32 = 0.6;
+const NO_PRINT: f32 = 0.7;
 
 struct Running {
     address: SocketAddr,
     printed: Arc<Mutex<Vec<String>>>,
     asked: Arc<AtomicUsize>,
+    learned: Arc<Mutex<Voices>>,
 }
 
 fn settings(only: &[&str], seconds: u64) -> Settings {
-    Settings { only: only.iter().map(|s| s.to_string()).collect(), seconds, same: 0.5 }
+    Settings { only: only.iter().map(|s| s.to_string()).collect(), seconds, same: 0.5, learn: None }
 }
 
 fn start_with(fake: Fake, settings: Settings) -> Running {
@@ -38,8 +42,9 @@ fn start_with(fake: Fake, settings: Settings) -> Running {
     let keep = Arc::clone(&printed);
     let log: Log = Arc::new(move |line: &str| keep.lock().unwrap().push(line.to_string()));
     let asked = Arc::clone(&fake.asked);
+    let learned = Arc::clone(&fake.learned);
     std::thread::spawn(move || server::run(listener, Box::new(fake), settings, log));
-    Running { address, printed, asked }
+    Running { address, printed, asked, learned }
 }
 
 fn start(only: &[&str]) -> Running {
@@ -256,6 +261,93 @@ fn started_for_no_name_any_voice_gets_text_and_its_name() {
     assert_eq!((bob.status, bob.header("x-voice").as_deref()), (200, Some("bob")));
 }
 
+// C-5.4
+
+fn long(marker: f32) -> Vec<u8> {
+    wav_of(marker, 8.0, 16_000, 1)
+}
+
+/// Started to learn `cecile` from the next sound, for `cecile` only, with anna already in the file.
+fn start_learning(folder: &str) -> (Running, PathBuf) {
+    let file = scratch(folder).join("voix.txt");
+    std::fs::write(&file, "anna\t0 1 0\n").unwrap();
+    let mut learning = settings(&["cecile"], 60);
+    learning.learn = Some(Learn { name: "cecile".into(), file: file.clone() });
+    (start_with(Fake::new(), learning), file)
+}
+
+#[test]
+fn the_first_long_sound_is_learned_then_sounds_are_heard_as_usual() {
+    let (voice, file) = start_learning("learn");
+    let learned = voice.hear(&long(LEARNED));
+    assert_eq!(learned.status, 200);
+    one_line(&learned.text());
+    assert_eq!(learned.text(), "Voice learned; the next sound is heard as usual.");
+    assert_eq!(learned.header("x-voice").as_deref(), Some("learned"));
+    assert_eq!(voice.asked(), 0, "the speech hearing ran on the sound learned");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "anna\t0 1 0\ncecile\t1 0 0\n");
+    let after = voice.hear(&speech(LEARNED));
+    assert_eq!(after.status, 200);
+    assert_eq!(after.text(), "heard 8000 samples from the voice learned");
+    assert_eq!(after.header("x-voice").as_deref(), Some("cecile"));
+    assert_eq!(after.header("x-voice-score").as_deref(), Some("1.00"));
+    assert!(voice.printed().last().unwrap().contains(", accepted,"));
+    let again = voice.hear(&long(LEARNED));
+    assert_eq!((again.status, again.header("x-voice").as_deref()), (200, Some("cecile")));
+    assert_eq!(voice.learned.lock().unwrap().len(), 1, "a second sound was learned");
+    assert_eq!(voice.hear(&speech(ANNA)).status, 403, "--only was not kept as given");
+}
+
+#[test]
+fn a_short_sound_is_not_learned_and_the_learning_still_waits() {
+    let (voice, file) = start_learning("short");
+    for body in [wav_of(LEARNED, 7.5, 16_000, 1), wav_of(0.0, 9.0, 16_000, 1), long(NO_PRINT)] {
+        let short = voice.hear(&body);
+        assert_eq!(short.status, 422);
+        one_line(&short.text());
+        assert!(short.text().contains("still the one to learn"), "{}", short.text());
+        assert_eq!(short.header("x-voice"), None);
+    }
+    assert!(voice.hear(&wav_of(LEARNED, 2.0, 16_000, 1)).text().contains("8 seconds"));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "anna\t0 1 0\n");
+    assert!(voice.learned.lock().unwrap().is_empty());
+    assert_eq!(voice.hear(&long(LEARNED)).header("x-voice").as_deref(), Some("learned"));
+}
+
+#[test]
+fn no_request_can_teach_a_voice_to_a_program_started_without_the_option() {
+    let voice = start(&[]);
+    let sound = long(LEARNED);
+    for (path, extra) in [
+        ("/hear", ""),
+        ("/hear?teach-next=cecile", ""),
+        ("/hear", "X-Teach-Next: cecile\r\n"),
+        ("/hear?learn=1", "X-Voice: learned\r\n"),
+        ("/teach", ""),
+        ("/learn?name=cecile", ""),
+        ("/teach-next/cecile", ""),
+    ] {
+        let mut raw = format!("POST {path} HTTP/1.1\r\n{extra}Content-Length: {}\r\n\r\n", sound.len()).into_bytes();
+        raw.extend_from_slice(&sound);
+        let answer = exchange(voice.address, &raw);
+        assert_ne!(answer.header("x-voice").as_deref(), Some("learned"), "{path}");
+        assert!([200, 404].contains(&answer.status), "{path}: {}", answer.status);
+    }
+    assert!(voice.learned.lock().unwrap().is_empty(), "a request taught a voice");
+    assert_eq!(voice.hear(&speech(LEARNED)).header("x-voice").as_deref(), Some("unknown"));
+}
+
+#[test]
+fn teach_next_with_a_bad_name_does_not_start() {
+    for bad in ["a b", "", "x/../y", &"x".repeat(41)] {
+        let refused = Command::new(PROGRAM).args(["serve", "--model", "m.bin", "--teach-next", bad]).output().unwrap();
+        assert_eq!(refused.status.code(), Some(2), "{bad:?}");
+        let said = String::from_utf8_lossy(&refused.stderr).to_string();
+        assert!(said.contains("--teach-next"), "{said}");
+        one_line(said.trim_end());
+    }
+}
+
 // C-6.1
 
 /// An address of this machine that is not its own loopback, when it has one.
@@ -309,8 +401,13 @@ fn nothing_heard_is_written_or_printed() {
     exchange(voice.address, b"NOT HTTP\r\n\r\n");
     assert_eq!(entries(&here), before, "a file appeared in {}", here.display());
     let printed = voice.printed();
-    assert_eq!(printed.len(), bodies.len() + 2, "{printed:?}");
-    for line in &printed {
+    let (numbers, requests): (Vec<&String>, Vec<&String>) = printed.iter().partition(|l| l.starts_with("sound "));
+    assert_eq!(requests.len(), bodies.len() + 2, "{printed:?}");
+    assert_eq!(numbers.len(), 4, "one line of numbers a sound read: {printed:?}");
+    for line in &numbers {
+        assert!(!line.contains("heard") && !line.contains("anna") && !line.contains("bob"), "{line}");
+    }
+    for line in &requests {
         let words: Vec<&str> = line.split(' ').collect();
         assert_eq!(words.len(), 5, "{line}");
         assert!(["POST", "GET", "-"].contains(&words[0]), "{line}");
@@ -318,6 +415,55 @@ fn nothing_heard_is_written_or_printed() {
         assert!(words[3].parse::<u64>().is_ok() && words[4] == "ms", "{line}");
         assert!(!line.contains("heard") && !line.contains("anna") && !line.contains("bob"), "{line}");
     }
+}
+
+// C-6.4
+
+impl Running {
+    /// The line of numbers printed for one sound, after its request's line.
+    fn numbers_of(&self, body: &[u8]) -> (Answer, String) {
+        let answer = self.hear(body);
+        let printed = self.printed();
+        let n = printed.len();
+        assert!(printed[n - 2].starts_with("POST /hear "), "{printed:?}");
+        (answer, printed[n - 1].clone())
+    }
+}
+
+fn holds_nothing_said(line: &str, answer: &Answer) {
+    assert!(line.starts_with("sound ") && !line.contains('\n'), "{line}");
+    for word in ["anna", "bob", "cecile", "heard", "stranger", "learned"] {
+        assert!(!line.contains(word), "{line}");
+    }
+    if !answer.text().is_empty() {
+        assert!(!line.contains(&answer.text()), "{line}");
+    }
+}
+
+#[test]
+fn each_sound_gets_a_line_of_numbers_and_nothing_said() {
+    let voice = start(&["anna"]);
+    let (answer, accepted) = voice.numbers_of(&speech(ANNA));
+    holds_nothing_said(&accepted, &answer);
+    assert!(accepted.starts_with("sound 0.5 s, peak 0.25, mean 0.18, score 0.90, accepted, voice "), "{accepted}");
+    assert!(accepted.ends_with(" ms, 28 chars"), "{accepted}");
+    let (answer, refused) = voice.numbers_of(&speech(BOB));
+    holds_nothing_said(&refused, &answer);
+    assert!(refused.contains(", score 0.80, refused, ") && refused.ends_with(", speech 0 ms, 0 chars"), "{refused}");
+    let (answer, silence) = voice.numbers_of(&wav_of(0.0, 1.0, 16_000, 1));
+    holds_nothing_said(&silence, &answer);
+    assert_eq!(silence, "sound 1.0 s, peak 0.00, mean 0.00, score -, silence, voice 0 ms, speech 0 ms, 0 chars");
+    let (_, no_print) = voice.numbers_of(&speech(NO_PRINT));
+    assert!(no_print.contains(", score -, refused, "), "{no_print}");
+    let open = start(&[]);
+    let (_, none_taught) = open.numbers_of(&speech(LEARNED));
+    assert!(none_taught.contains(", score -, open, ") && none_taught.ends_with(", 41 chars"), "{none_taught}");
+    let mut told = Fake::new();
+    told.score = Some(0.734);
+    let (_, told) = start_with(told, settings(&[], 60)).numbers_of(&speech(ANNA));
+    assert!(told.contains(", score 0.73, open, "), "{told}");
+    assert_eq!(voice.hear(b"junk").status, 400);
+    assert!(!voice.printed().last().unwrap().starts_with("sound "), "a sound not read has no numbers");
 }
 
 // C-6.3

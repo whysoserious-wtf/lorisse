@@ -39,6 +39,7 @@ We want another person speaking near the microphone to file nothing.
 - **C-5.1** A voice is taught once, at the machine, from a phrase said aloud under a name. It is kept as numbers, never as sound.
 - **C-5.2** Started for some names, the program gives the text only when the voice is one of them. Another voice gets a refusal that says so, and no text.
 - **C-5.3** Started for no name, it gives the text for any voice, and still says whose it is.
+- **C-5.4** Started to learn a name from the next sound, the program takes the first sound it is given as one more print of that voice, kept as numbers under the name, gives no text for it and says in its answer that the voice was learned; from the sound after, it answers as usual. So a voice is taught through the microphone it will be heard through. Only the start can ask for it: no request can teach a voice. A sound too short to learn from is refused, and the next one is still the one to learn.
 
 ## 6. Where it answers
 
@@ -46,6 +47,7 @@ We want the person's voice to go to their own machine and stay there.
 
 - **C-6.1** The program listens on the address given at its start and on no other; with none given, on the machine's own address only.
 - **C-6.2** It keeps no sound and no text: none is written, none is logged.
+- **C-6.4** For each sound it prints one line of numbers and plain words: how long the sound was and how loud, the score of the closest voice, whether the voice was accepted, how long each of the two hearings took, how long the text is. Never the text, never a name, never the sound. With these lines the person can tell a microphone that is too quiet from a voice that is not known from a model that is slow.
 - **C-6.3** It answers a sound, and a question on whether it is ready, and nothing else.
 
 ## 7. Behaviour
