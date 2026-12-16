@@ -2,7 +2,7 @@
 @media (prefers-color-scheme: dark) {
   #lorisse-talk { --lt-bg: #161615; --lt-fg: #ecebe6; --lt-muted: #9b9990; --lt-mine: #2a2a27; --lt-line: #3b3a36; --lt-failed: #e28672; }
 }
-#lorisse-talk, #lorisse-talk * { box-sizing: border-box; }
+#lorisse-talk, #lorisse-talk * { box-sizing: border-box; touch-action: manipulation; }
 #lorisse-talk {
   background: var(--lt-bg); color: var(--lt-fg);
   font: 19px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
