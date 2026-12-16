@@ -58,6 +58,10 @@ We want an agent that reads what comes from outside (a mail, a web page), or tha
 - **C-7.5** A list that names a repository the folder does not hold, or one that is not on this machine, or a repository to write in that is not among those it sees, holds the program shut: every tool answers in one sentence that names it, and nothing is read or written. A limit is never dropped for being wrong.
 - **C-7.6** The list opens nothing more: a confidential repository that is not open to Claude stays unseen even when it is listed.
 - **C-7.7** `where` and `plop` say that the start is held and name the repositories it sees and the ones it writes in, so that a check from outside sees the limit without believing the session. `plop` gives the intro of a listed repository when it has one, and never the folder's own.
+- **C-7.8** A held start can also name one file outside the memory folder: the data file of the app it serves. Named so, one tool gives that file's content, and, only when the start also says the file may be written, a second tool replaces it whole. No tool takes a path: the file is the one of the start, and no other file of the machine is read or written through them. Without a file named, neither tool is declared.
+- **C-7.9** The file is replaced whole or not at all: a content that is not JSON, or one over the size set, is refused in one sentence and the file stays as it was; a reader never sees half a file. A file that does not exist yet reads as an empty one and is made at the first writing; its folder must already be there, or the program is held shut (C-7.5).
+- **C-7.10** `where` and `plop` name the file and say whether this start may write it. A start that is not held never has it.
+- **C-7.11** Held, no tool takes a file of the machine into the memory: `attach`, and any tool that takes a path of the machine, is refused in the sentence that says the start is held.
 
 ## 8. Behaviour
 
@@ -70,6 +74,9 @@ We want an agent that reads what comes from outside (a mail, a web page), or tha
 | Held, a piece of a repository it does not see, asked by its number | the sentence for a number that does not exist |
 | Held, a writing that names a repository it does not write in | one sentence that says the start is held; nothing written |
 | Held to a repository that is not there | every tool: one sentence that names it; nothing read or written |
+| The app's file, a content that is not JSON or is too large | one sentence; the file as it was |
+| The app's file, a start that may only read it, asked to write | the writing tool is not declared |
+| Held, `attach` | one sentence that says the start is held; nothing copied |
 
 ## 9. Wanted, not promised yet
 
