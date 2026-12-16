@@ -1,5 +1,5 @@
 # Line endings travel with the repository, not with a machine's git settings.
-* text=auto
+* text=auto eol=lf
 
 # The built programs are never touched as text; the Mac and Linux ones have no extension.
 # plugin/server/lorisse is the launcher, written by the build with LF: kept as it is.
