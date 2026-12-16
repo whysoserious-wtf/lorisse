@@ -1,11 +1,11 @@
 //! The two routes, one sound heard at a time, one printed line a request and nothing of what was said;
-//! for a sound heard, a second line of its numbers.
+//! for a sound refused, a second line of its reason; for a sound heard, a line of its numbers.
 
 use crate::engine::Engine;
 use crate::http::{self, Fault, Reply, Request};
 use crate::options::TEACH_SECONDS;
 use crate::voices;
-use crate::wav::{self, Refusal, RATE};
+use crate::wav::{self, Found, Reason, RATE};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, TryLockError};
@@ -66,18 +66,22 @@ pub fn run(listener: TcpListener, engine: Box<dyn Engine>, settings: Settings, l
 fn serve(mut stream: TcpStream, state: &State) {
     let _ = stream.set_write_timeout(Some(WRITE_LIMIT));
     let started = Instant::now();
-    let (what, reply, numbers) = match http::read_request(&mut stream, MAX_BODY, READ_LIMIT) {
-        Ok(request) => {
-            let (reply, numbers) = route(&request, state);
-            (format!("{} {}", request.method, printable(&request.path)), reply, numbers)
+    let (what, (reply, why, numbers)) = match http::read_request(&mut stream, MAX_BODY, READ_LIMIT) {
+        Ok(request) => (format!("{} {}", request.method, printable(&request.path)), route(&request, state)),
+        Err(Fault::Malformed) => {
+            let reply = Reply::text(400, "Refused, unreadable request: this request cannot be read.");
+            ("- -".to_string(), (reply, Some(refused("unreadable request", None, None)), None))
         }
-        Err(Fault::Malformed) => ("- -".to_string(), Reply::text(400, "This request cannot be read."), None),
         Err(Fault::TooLarge) => {
-            ("- -".to_string(), Reply::text(413, "This request is over the size taken: 4 MiB."), None)
+            let reply = Reply::text(413, "Refused, too large: this request is over the size taken: 4 MiB.");
+            ("- -".to_string(), (reply, Some(refused("too large", None, None)), None))
         }
         Err(Fault::Gone) => return,
     };
     (state.log)(&format!("{what} {} {} ms", reply.status, started.elapsed().as_millis()));
+    if let Some(why) = why {
+        (state.log)(&why);
+    }
     if let Some(numbers) = numbers {
         (state.log)(&numbers.line());
     }
@@ -90,13 +94,28 @@ fn printable(path: &str) -> String {
     path.chars().filter(|c| c.is_ascii_graphic()).take(100).collect()
 }
 
-fn route(request: &Request, state: &State) -> (Reply, Option<Numbers>) {
+/// What a request gets: the answer, the printed line of a refusal, the line of numbers of a sound.
+type Answered = (Reply, Option<String>, Option<Numbers>);
+
+fn route(request: &Request, state: &State) -> Answered {
     let path = request.path.split('?').next().unwrap_or("");
     match (request.method.as_str(), path) {
         ("POST", "/hear") => hear(&request.body, state),
-        ("GET", "/ready") => (Reply::text(200, "ready"), None),
-        _ => (Reply::text(404, "Not found."), None),
+        ("GET", "/ready") => (Reply::text(200, "ready"), None, None),
+        _ => (Reply::text(404, "Not found."), None, None),
     }
+}
+
+/// The printed line of a refusal: its reason, the bytes received, the format found; never a byte of the sound.
+pub fn refused(reason: &str, bytes: Option<usize>, found: Option<Found>) -> String {
+    let mut line = format!("refused: {reason}");
+    if let Some(bytes) = bytes {
+        line.push_str(&format!("; {bytes} bytes"));
+    }
+    if let Some(found) = found {
+        line.push_str(&format!("; {found}"));
+    }
+    line
 }
 
 /// What one sound was and how it went: numbers and plain words, never a text, a name or a sample.
@@ -105,6 +124,8 @@ pub struct Numbers {
     /// The largest sample, and the root of the mean square, as a part of full scale.
     pub peak: f32,
     pub mean: f32,
+    /// The gain the sound was brought to one level with; 1 for silence.
+    pub gain: f32,
     /// The closest voice's score; none when none is taught or no print could be drawn.
     pub score: Option<f32>,
     pub outcome: &'static str,
@@ -115,18 +136,18 @@ pub struct Numbers {
 
 impl Numbers {
     pub fn of(sound: &[f32]) -> Numbers {
-        let peak = sound.iter().fold(0f32, |m, s| m.max(s.abs()));
+        let peak = wav::peak(sound);
         let square: f64 = sound.iter().map(|s| f64::from(*s) * f64::from(*s)).sum();
         let mean = if sound.is_empty() { 0.0 } else { (square / sound.len() as f64).sqrt() as f32 };
         let seconds = sound.len() as f32 / RATE as f32;
-        Numbers { seconds, peak, mean, score: None, outcome: "silence", voice_ms: 0, speech_ms: 0, chars: 0 }
+        Numbers { seconds, peak, mean, gain: 1.0, score: None, outcome: "silence", voice_ms: 0, speech_ms: 0, chars: 0 }
     }
 
     pub fn line(&self) -> String {
         let score = self.score.map_or_else(|| "-".to_string(), |s| format!("{s:.2}"));
         format!(
-            "sound {:.1} s, peak {:.2}, mean {:.2}, score {score}, {}, voice {} ms, speech {} ms, {} chars",
-            self.seconds, self.peak, self.mean, self.outcome, self.voice_ms, self.speech_ms, self.chars
+            "sound {:.1} s, peak {:.2}, mean {:.2}, gain x{:.1}, score {score}, {}, voice {} ms, speech {} ms, {} chars",
+            self.seconds, self.peak, self.mean, self.gain, self.outcome, self.voice_ms, self.speech_ms, self.chars
         )
     }
 }
@@ -146,32 +167,35 @@ fn with_voice(mut reply: Reply, voice: &str, score: f32) -> Reply {
 
 const UNKNOWN: &str = "unknown";
 
-fn hear(body: &[u8], state: &State) -> (Reply, Option<Numbers>) {
-    let sound = match wav::read(body, state.settings.seconds) {
+fn hear(body: &[u8], state: &State) -> Answered {
+    let mut sound = match wav::read(body, state.settings.seconds) {
         Ok(sound) => sound,
-        Err(Refusal::Format(line)) => return (Reply::text(400, line), None),
-        Err(Refusal::TooLong) => {
-            let line = format!("Refused: this sound is longer than {} seconds.", state.settings.seconds);
-            return (Reply::text(413, line), None);
+        Err(refusal) => {
+            let status = if refusal.reason == Reason::TooLong { 413 } else { 400 };
+            let why = refused(refusal.reason.words(), Some(body.len()), refusal.found);
+            return (Reply::text(status, refusal.answer(state.settings.seconds)), Some(why), None);
         }
     };
     let mut engine = match state.engine.try_lock() {
         Ok(engine) => engine,
-        Err(TryLockError::WouldBlock) => return (Reply::text(409, "Wait: another sound is being heard."), None),
+        Err(TryLockError::WouldBlock) => return (Reply::text(409, "Wait: another sound is being heard."), None, None),
         Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
     };
+    // Silence is told on the sound as it came; the numbers keep its own peak and mean.
+    let silent = wav::is_silent(&sound);
     let mut numbers = Numbers::of(&sound);
+    numbers.gain = wav::level(&mut sound);
     let mut learn = state.learn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(wanted) = learn.as_ref() {
-        let (reply, learned) = learn_from(&sound, wanted, &mut **engine, &mut numbers);
+        let (reply, why, learned) = learn_from(&sound, silent, body.len(), wanted, &mut **engine, &mut numbers);
         if learned {
             *learn = None;
         }
-        return (reply, Some(numbers));
+        return (reply, why, Some(numbers));
     }
     drop(learn);
-    if wav::is_silent(&sound) {
-        return (with_voice(Reply::text(200, ""), UNKNOWN, 0.0), Some(numbers));
+    if silent {
+        return (with_voice(Reply::text(200, ""), UNKNOWN, 0.0), None, Some(numbers));
     }
     let started = Instant::now();
     let found = engine.whose(&sound);
@@ -191,10 +215,10 @@ fn hear(body: &[u8], state: &State) -> (Reply, Option<Numbers>) {
     } else {
         numbers.outcome = "refused";
         let reply = Reply::text(403, "Refused: this voice is another's; no text is given.");
-        return (with_voice(reply, &voice, score), Some(numbers));
+        return (with_voice(reply, &voice, score), None, Some(numbers));
     }
     let started = Instant::now();
-    let said = engine.said(&sound);
+    let said = engine.said(&wav::for_speech(&sound));
     numbers.speech_ms = started.elapsed().as_millis();
     let reply = match said {
         Ok(text) if text.trim().is_empty() => with_voice(Reply::text(200, ""), UNKNOWN, 0.0),
@@ -204,33 +228,47 @@ fn hear(body: &[u8], state: &State) -> (Reply, Option<Numbers>) {
         }
         Err(_) => Reply::text(500, "The speech model failed on this sound."),
     };
-    (reply, Some(numbers))
+    (reply, None, Some(numbers))
 }
 
-/// The sound learned as one more print of the voice wanted: true when it was kept.
-fn learn_from(sound: &[f32], wanted: &Learn, engine: &mut dyn Engine, numbers: &mut Numbers) -> (Reply, bool) {
+/// The sound, already at one level, learned as one more print of the voice wanted: true when it was kept.
+fn learn_from(
+    sound: &[f32],
+    silent: bool,
+    bytes: usize,
+    wanted: &Learn,
+    engine: &mut dyn Engine,
+    numbers: &mut Numbers,
+) -> (Reply, Option<String>, bool) {
     numbers.outcome = "not-learned";
     let still = "the next sound is still the one to learn.";
-    if sound.len() < TEACH_SECONDS * RATE as usize || wav::is_silent(sound) {
-        let line = format!("Not learned: a voice is learned from {TEACH_SECONDS} seconds of speech at least; {still}");
-        return (Reply::text(422, line), false);
+    let not_learned = |reason: &str, why: String| {
+        let line = format!("Not learned, {reason}: {why}; {still}");
+        (Reply::text(422, line), Some(refused(reason, Some(bytes), Some(Found::plain(sound.len())))), false)
+    };
+    let least = format!("a voice is learned from {TEACH_SECONDS} seconds of speech at least");
+    if sound.len() < TEACH_SECONDS * RATE as usize {
+        return not_learned("too short to learn", least);
+    }
+    if silent {
+        return not_learned("silent", least);
     }
     let started = Instant::now();
     let print = engine.print(sound);
     numbers.voice_ms = started.elapsed().as_millis();
     let Ok(print) = print else {
-        return (Reply::text(422, format!("Not learned: no voice print could be drawn from this sound; {still}")), false);
+        return not_learned("no voice print", "no voice print could be drawn from this sound".to_string());
     };
     let mut taught = voices::load(&wanted.file);
     taught.push((wanted.name.clone(), print.clone()));
     if voices::save(&wanted.file, &taught).is_err() {
-        return (Reply::text(500, format!("Not learned: the voices' file cannot be written; {still}")), false);
+        return (Reply::text(500, format!("Not learned: the voices' file cannot be written; {still}")), None, false);
     }
     engine.learn(&wanted.name, print);
     numbers.outcome = "learned";
     let mut reply = Reply::text(200, "Voice learned; the next sound is heard as usual.");
     reply.headers.push(("X-Voice", "learned".to_string()));
-    (reply, true)
+    (reply, None, true)
 }
 
 #[cfg(test)]
@@ -254,9 +292,28 @@ mod tests {
     fn the_numbers_of_a_sound_are_its_length_and_loudness() {
         let mut numbers = Numbers::of(&[0.5, -0.5].repeat(8_000));
         assert_eq!((numbers.seconds, numbers.peak, numbers.mean), (1.0, 0.5, 0.5));
-        assert_eq!(numbers.line(), "sound 1.0 s, peak 0.50, mean 0.50, score -, silence, voice 0 ms, speech 0 ms, 0 chars");
+        assert_eq!(
+            numbers.line(),
+            "sound 1.0 s, peak 0.50, mean 0.50, gain x1.0, score -, silence, voice 0 ms, speech 0 ms, 0 chars"
+        );
         numbers.score = Some(0.734);
         assert!(numbers.line().contains("score 0.73,"));
-        assert_eq!(Numbers::of(&[]).line(), "sound 0.0 s, peak 0.00, mean 0.00, score -, silence, voice 0 ms, speech 0 ms, 0 chars");
+        numbers.gain = 17.96;
+        assert!(numbers.line().contains(", gain x18.0, "));
+        assert_eq!(
+            Numbers::of(&[]).line(),
+            "sound 0.0 s, peak 0.00, mean 0.00, gain x1.0, score -, silence, voice 0 ms, speech 0 ms, 0 chars"
+        );
+    }
+
+    #[test]
+    fn a_refusal_line_holds_its_reason_its_bytes_and_the_format_found() {
+        assert_eq!(refused("unreadable request", None, None), "refused: unreadable request");
+        assert_eq!(refused("not a WAV", Some(23), None), "refused: not a WAV; 23 bytes");
+        let found = Found { rate: 48_000, channels: 1, bits: 16, seconds: 0.84 };
+        assert_eq!(
+            refused("not 16 kHz", Some(80_684), Some(found)),
+            "refused: not 16 kHz; 80684 bytes; 48000 Hz, 1 channel(s), 16 bits, 0.8 s"
+        );
     }
 }
