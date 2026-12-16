@@ -869,6 +869,196 @@ fn the_bottom_part_keeps_its_height_while_writing_and_stays_above_the_keyboard()
 }
 
 #[test]
+fn while_she_listens_the_line_says_so_with_a_caret_that_blinks_even_with_less_motion() {
+    let site = start("listens", &two_apps("listens"), &[]);
+    let js = site.get("/_lorisse/talk.js").text();
+    let css = site.get("/_lorisse/talk.css").text();
+    let on = between(&js, "function guessOn()", "function guessOff()");
+    for word in ["waiting.textContent = lead(\"j'écoute…\");", "waiting.hidden = false;", "waiting, caret);"] {
+        assert!(on.contains(word), "the listening line lacks {word}");
+    }
+    assert!(js.contains("made(\"span\", \"lt-listening\")") && js.contains("made(\"span\", \"lt-caret\")"));
+    assert!(between(&js, "function paintHeard(", "function followHeard(").contains("waiting.hidden = part !== \"\";"));
+    let start = between(&js, "async function startRecording", "async function stopRecording");
+    in_order(start, &["recording = {", "guessOn();", "face.listen(true);"]);
+    let stop = between(&js, "async function stopRecording", "async function toWav");
+    in_order(&stop[..stop.find("await ").unwrap()], &["face.listen(false);", "caret.remove();"]);
+    let listening = between(&css, "#lorisse-talk .lt-listening {", "}");
+    assert!(listening.contains("color: var(--lt-muted)"), "{listening}");
+    let caret = between(&css, "#lorisse-talk .lt-caret {", "}");
+    assert!(caret.contains("animation: lt-blink 1s steps(1) infinite"), "{caret}");
+    let less = between(&css, "@media (prefers-reduced-motion: reduce)", "\n}");
+    assert!(!less.contains("lt-caret"), "the caret stops blinking with less motion: {less}");
+}
+
+/// The cases of the merge, as the script holds them: a hearing, then the words shown after it.
+fn merge_cases(js: &str) -> Vec<Vec<String>> {
+    let block = between(js, "const MERGE_CASES = [", "\n];");
+    assert!(!block.contains("//") && !block.contains("/*"), "the cases hold a comment");
+    block
+        .lines()
+        .skip(1)
+        .map(|line| {
+            let line = line.trim().strip_prefix("[\"").and_then(|l| l.strip_suffix("\"],")).expect(line);
+            line.split("\", \"").map(str::to_string).collect()
+        })
+        .collect()
+}
+
+fn word_of(word: &str) -> String {
+    word.to_lowercase().trim_matches(|c: char| c.is_ascii_punctuation()).to_string()
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split_whitespace().map(str::to_string).collect()
+}
+
+#[test]
+fn what_she_heard_only_grows_and_a_word_shown_changes_only_when_two_hearings_agree() {
+    let site = start("grows", &two_apps("grows"), &[]);
+    let js = site.get("/_lorisse/talk.js").text();
+    let merge = between(&js, "function mergeHearing(", "const MERGE_CASES");
+    for word in [
+        "text.split(/\\s+/)",
+        "sameWord(heard[i], before[i])) words[i] = heard[i];",
+        "while (sameWord(before[common], heard[common])) common++;",
+        "Math.max(state.settled, common)",
+        "if (heard.length >= words.length)",
+        "return { words, settled, previous: heard };",
+    ] {
+        assert!(merge.contains(word), "the merge lacks {word}");
+    }
+    for word in ["document", "Date", "field", "pen.", "setTimeout"] {
+        assert!(!merge.contains(word), "the merge is not pure: {word}");
+    }
+    let of = between(&js, "function wordOf(", "function sameWord(");
+    assert!(of.contains("toLowerCase()") && of.contains("\\p{P}"), "{of}");
+    assert!(js.contains("for (const steps of MERGE_CASES)") && js.contains("mergeHearing(state, steps[k])"));
+    let cases = merge_cases(&js);
+    assert!(cases.len() >= 4, "{cases:?}");
+    let (mut kept_shorter, mut replaced, mut held) = (false, false, false);
+    for case in &cases {
+        assert!(case.len() >= 4 && case.len() % 2 == 0, "{case:?}");
+        let (mut shown, mut before, mut settled) = (Vec::<String>::new(), Vec::<String>::new(), 0);
+        for step in case.chunks(2) {
+            let (heard, now) = (words(&step[0]), words(&step[1]));
+            assert!(now.len() >= shown.len(), "the line got shorter: {case:?}");
+            kept_shorter |= heard.len() < now.len();
+            for i in 0..settled {
+                if word_of(&now[i]) != word_of(&shown[i]) {
+                    assert!(before.get(i).map(|w| word_of(w)) == Some(word_of(&now[i])) && word_of(&heard[i]) == word_of(&now[i]), "a settled word changed on one hearing: {case:?}");
+                    replaced = true;
+                } else if heard.get(i).is_some_and(|w| word_of(w) != word_of(&now[i])) {
+                    held = true;
+                }
+            }
+            let common = before.iter().zip(&heard).take_while(|(a, b)| word_of(a) == word_of(b)).count();
+            settled = settled.max(common);
+            (shown, before) = (now, heard);
+        }
+    }
+    assert!(kept_shorter && replaced && held, "the cases miss a rule: shorter {kept_shorter}, replaced {replaced}, held {held}");
+    let guess = between(&js, "function showGuess(", "function guessOn(");
+    in_order(guess, &["merged = mergeHearing(merged, text);", "pen.to(lead(guess));"]);
+    let heard = between(&js, "function writeHeard(", "async function hearSound");
+    assert!(heard.contains("pen.to(lead(text), then)") && !heard.contains("merged"), "the stop's hearing does not replace all");
+    let writer = between(&js, "function writer(", "function herEye(");
+    assert!(writer.contains("if (steady) shown = Math.min(before, letters.length);"), "a steady writer goes back");
+    assert!(js.contains("writer((part) => { paintHeard(part); followHeard(); }, true)"));
+}
+
+#[test]
+fn nothing_she_waits_for_holds_her_for_ever() {
+    let site = start("holds", &two_apps("holds"), &[]);
+    let js = site.get("/_lorisse/talk.js").text();
+    for word in [
+        "CLOSE_MILLISECONDS = 1000",
+        "GUESS_AT_STOP_MILLISECONDS = 3000",
+        "GUESS_MILLISECONDS = 8000",
+        "MICROPHONE_MILLISECONDS = 10000",
+        "HEAR_MARGIN_MILLISECONDS = 5000",
+        "HEAR_DEFAULT_MILLISECONDS = 35000",
+        "\"Je n'ai pas eu de réponse : rien n'est parti.\"",
+        "Promise.race([promise, late])",
+        "within(context.close(), CLOSE_MILLISECONDS)",
+        "within(guessing, GUESS_AT_STOP_MILLISECONDS)",
+        "within(asking, MICROPHONE_MILLISECONDS)",
+        "guessAbort.abort()",
+        "seconds * 1000 + HEAR_MARGIN_MILLISECONDS",
+        "hearingMost(talk)",
+    ] {
+        assert!(js.contains(word), "the script lacks {word}");
+    }
+    let hears: Vec<usize> = js.match_indices("post(\"/hear\"").map(|(at, _)| at).collect();
+    assert_eq!(hears.len(), 2);
+    for at in hears {
+        let call = &js[at..at + js[at..].find(';').unwrap()];
+        assert!(call.ends_with("control.signal)"), "a request of the recording cannot be given up: {call}");
+        let function = &js[js[..at].rfind("async function ").unwrap()..at];
+        assert!(function.contains("const control = new AbortController();") && function.contains("control.abort()"), "{function}");
+    }
+    assert_eq!(js.matches("new AbortController()").count(), 2);
+    assert!(between(&js, "function post(", "async function begin()").contains("signal: signal,"));
+    let start = between(&js, "async function startRecording", "async function stopRecording");
+    assert!(start.split("} finally {").nth(1).expect("the start has no finally").contains("voiceBusy = false;"));
+    let stopper = between(&js, "function stop()", "function writeHeard(");
+    let after = stopper.split(".finally(").nth(1).unwrap();
+    for word in ["voiceBusy = false;", "eyeButton.disabled = false;", "stopping = null;"] {
+        assert!(after.contains(word), "the stop's finally does not reset {word}");
+    }
+    let hearing = between(&js, "async function hearSound", "function stopToLine");
+    assert!(hearing.contains("voiceSays(control.signal.aborted ? NO_ANSWER"));
+    assert!(!hearing.contains("field.value = \"\"") && !hearing.contains("field.value = sentence"), "a hearing given up changes the line");
+    let mic = between(&js, "function microphone()", "async function guessingEnds");
+    assert!(mic.contains("getUserMedia") && mic.contains("asking.then((stream) => stream.getTracks().forEach((track) => track.stop())"), "a late microphone stays on");
+    let guess_now = between(&js, "function guessNow()", "async function guessSound");
+    assert!(guess_now.contains("guessing !== null"), "a guess starts while one runs");
+}
+
+#[test]
+fn a_long_press_on_her_state_line_shows_the_last_events_and_never_a_word_said() {
+    let site = start("events", &two_apps("events"), &[]);
+    let js = site.get("/_lorisse/talk.js").text();
+    let css = site.get("/_lorisse/talk.css").text();
+    for word in [
+        "EVENTS_KEPT = 20",
+        "PRESS_MILLISECONDS = 2000",
+        "if (events.length > EVENTS_KEPT) events.shift();",
+        "stateLine.addEventListener(\"pointerdown\"",
+        "setTimeout(showEvents, PRESS_MILLISECONDS)",
+        "[\"pointerup\", \"pointerleave\", \"pointercancel\"]",
+        "eventsBox.addEventListener(\"click\"",
+        "made(\"p\", \"\", line)",
+    ] {
+        assert!(js.contains(word), "the script lacks {word}");
+    }
+    let calls: Vec<&str> = js.split("note(").skip(1).collect();
+    assert!(calls.len() >= 10, "{}", calls.len());
+    let mut kinds = Vec::new();
+    for rest in calls {
+        let mut depth = 1;
+        let end = rest.char_indices().find(|&(_, c)| {
+            depth += match c { '(' => 1, ')' => -1, _ => 0 };
+            depth == 0
+        }).unwrap().0;
+        let args = &rest[..end];
+        if args == "what" {
+            continue;
+        }
+        let code: String = args.split('"').step_by(2).collect();
+        for name in ["text", "sentence", "guess", "heard", "field", "merged", "words", "samples", "wav", "chunks", "value", "error"] {
+            assert!(!code.contains(name), "an event carries {name}: note({args})");
+        }
+        kinds.push(args.split('"').nth(1).unwrap_or("").to_string());
+    }
+    for kind in ["start", "guess sent", "guess answered ", "stop asked by ", "wait given up: ", "hearing answered ", "sentence sent", "answer received "] {
+        assert!(kinds.iter().any(|k| k.starts_with(kind)), "no event {kind}: {kinds:?}");
+    }
+    assert!(css.contains("#lorisse-talk .lt-events[hidden] { display: none; }"));
+    assert!(between(&css, "#lorisse-talk .lt-state {", "}").contains("user-select: none"));
+}
+
+#[test]
 fn nothing_is_written_and_no_sentence_nor_answer_is_printed() {
     let apps = two_apps("keeps");
     let site = start("keeps", &apps, &[]);
