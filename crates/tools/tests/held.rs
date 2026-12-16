@@ -134,6 +134,10 @@ fn tries(tool: &str, file: &str) -> Vec<String> {
             format!(r#"{{"content":"{{\"path\":\"{file}\",\"up\":\"../../club/memories/C-0001.md\"}}","path":"{file}"}}"#),
             r#"{"content":"not JSON","path":"../config.yaml"}"#.into(),
         ],
+        "app_data_row" => vec![
+            format!(r#"{{"list":"up","id":"x","row":"[\"x\",\"{file}\"]","path":"{file}"}}"#),
+            r#"{"list":"rows","id":"C-0001","set":"{\"up\":\"../config.yaml\"}","path":"../config.yaml"}"#.into(),
+        ],
         _ => vec![r#"{}"#.into()],
     };
     list
@@ -158,8 +162,10 @@ fn held_c_7_1_every_declared_tool_held_to_the_club_gives_nothing_of_another_and_
     let mut start = env(&folder, Some("club"), None);
     start.extend([(APP_FILE, app_text.as_str()), (APP_FILE_WRITE, "1")]);
     let tools = declared_with(&start);
-    assert!(tools.len() >= 21, "the program declares its tools: {tools:?}");
-    assert!(tools.iter().any(|t| t == "app_data") && tools.iter().any(|t| t == "app_data_write"), "{tools:?}");
+    assert!(tools.len() >= 22, "the program declares its tools: {tools:?}");
+    for app_tool in ["app_data", "app_data_write", "app_data_row"] {
+        assert!(tools.iter().any(|t| t == app_tool), "{app_tool}: {tools:?}");
+    }
     let mut calls: Vec<(String, String)> = Vec::new();
     for tool in &tools {
         for args in tries(tool, &file) {
