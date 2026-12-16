@@ -11,7 +11,7 @@ Human file; format: `docs/contract_spec.md`.
 This part is validated two ways:
 
 - **By the gate**: the program is started with a folder of apps built in a temporary place (two apps, one that is not, and broken declarations) and spoken to in HTTP, with the stand-in script as each app's scripts. Promise by promise, it is in the table at the end.
-- **By hand**: the steps come after Lorisse's try with a browser and a real view; she writes them here. What the talk script draws in a view, and the recording, are checked by hand only: the script cannot run in a test.
+- **By hand**: the steps come after Lorisse's try with a browser and a real view; she writes them here. What the talk script draws in a view, and the recording, are checked by hand only: the script cannot run in a test. The guess shown while recording (`page`'s C-7.6) is seen only by hand, on a device, by the owner.
 
 ## For the gate: one row a promise
 
@@ -26,6 +26,7 @@ For the gate, which checks that each promise of the contract has one row here, a
 | C-4.5 | one app sleeping on a sentence: another app answers at once, a second sentence for the first gets one line | 1 check · output | — |
 | C-4.6 | each broken declaration (unknown key, no title, a line not `key: value`, a script or a hearing script not there, a time out of range, a wrong name) left out, named with its reason at the start, its view not found; the others served; a declaration changed after the start changes nothing | 2 checks · output | — |
 | C-4.7 | the home, a view's page, its style, a picture and a data file carry the policy: the program's own address, inline code, `data:` and `blob:` for pictures and fonts, no other address; the page's headers kept | 2 checks · output | — |
+| C-7.6 of `page` | the talk script: the guess's class in `talk.css` and used by the script; posts to the app's one hearing route and no new one, no new header; a guess that fails says and changes nothing; the stop waits for the guess and its answer takes the guess's place; the field read-only while recording. The guess itself cannot run in a test | 1 check · output | the guess seen only by hand, on a device, by the owner |
 | Behaviour | a folder of apps and a script both named: the program does not start and says to choose | 2 checks · output | — |
 | Behaviour | a folder with no app: the program starts, the home says there is none | 1 check · output | — |
 | Behaviour | a declaration that cannot be read: left out, named at the start, the others served | 1 check · output | — |

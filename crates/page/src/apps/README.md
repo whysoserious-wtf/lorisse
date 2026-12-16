@@ -72,3 +72,4 @@ The choices of this build, for whoever works on the code. The contract does not 
 - With `--origin`, every GET answers only under an allowed host or the address bound, as the page does.
 - The talk script takes its app from the first segment of the page's path, sends `referrerPolicy: "same-origin"`, adds `talk.css` itself, and builds a `<section id="lorisse-talk">` at the end of `<body>`: New conversation, the conversation, the waiting line, the voice line, the field, Send, the 72 px button.
 - `--hear` with `--apps` is refused: each app names its own.
+- The guess while recording, as the page's: the sound so far posted to `/<app>/hear` once the last guess has answered and 1.5 seconds have passed since it left, none before 1 second of sound; shown after the field's text in `.lt-guess`, the field read-only meanwhile.

@@ -396,6 +396,38 @@ fn with_a_hearing_script_the_page_holds_one_large_button_and_its_lines() {
     assert!(!hearing.contains("say()") && !hearing.contains("\"/say\""), "the text heard is sent by itself");
 }
 
+/// The paths the page's script posts to, in the order they are written.
+fn posted_paths(script: &str) -> Vec<&str> {
+    script.split("post(\"").skip(1).map(|rest| &rest[..rest.find('"').unwrap()]).collect()
+}
+
+#[test]
+fn while_it_records_the_page_shows_a_guess_heard_on_the_same_route_and_no_new_one() {
+    let page = start_hearing("voice-guess", &[]);
+    let html = page.page().text();
+    assert!(html.contains("#heard .guess { color: var(--muted)"), "the guess has no lighter tone");
+    assert!(html.contains("guessed.className = \"guess\""));
+    for word in ["GUESS_EVERY_MILLISECONDS = 1500", "GUESS_LEAST_SECONDS = 1", "guessing !== null", "field.readOnly = true", "field.readOnly = false"] {
+        assert!(html.contains(word), "the page lacks {word}");
+    }
+    let paths = posted_paths(&html);
+    assert!(paths.iter().all(|p| ["/new", "/say", "/hear"].contains(p)), "{paths:?}");
+    assert_eq!(paths.iter().filter(|p| **p == "/hear").count(), 2, "{paths:?}");
+    assert_eq!(html.matches("fetch(").count(), 1);
+    let mut headers: Vec<&str> = html.split("\"X-").skip(1).map(|rest| &rest[..rest.find('"').unwrap()]).collect();
+    headers.sort_unstable();
+    headers.dedup();
+    assert_eq!(headers, ["Conversation", "First", "Page-Token"]);
+    let guess = html.split("async function guessSound").nth(1).unwrap().split("async function startRecording").next().unwrap();
+    assert!(!guess.contains("voiceSays") && !guess.contains("field.value ="), "a guess says or changes something");
+    let hearing = html.split("async function hearSound").nth(1).unwrap();
+    assert_eq!(hearing.matches("guessOff()").count(), 2, "the stop's answer does not take the guess's place");
+    let stop = html.split("async function stopRecording").nth(1).unwrap().split("async function toWav").next().unwrap();
+    assert!(stop.find("await guessing").unwrap() < stop.find("toWav(").unwrap(), "the stop does not wait for the guess");
+    let plain = start("no-guess", &[]).page().text();
+    assert!(!plain.contains("guess") && !plain.contains("heard"));
+}
+
 #[test]
 fn a_sound_reaches_the_hearing_script_unchanged_and_its_text_comes_back() {
     let page = start_hearing("voice-heard", &[]);

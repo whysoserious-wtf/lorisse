@@ -330,6 +330,32 @@ fn a_view_gets_the_line_and_the_voice_by_one_script_and_each_app_its_own_scripts
 }
 
 #[test]
+fn while_it_records_a_view_shows_a_guess_heard_on_the_same_route_and_no_new_one() {
+    let site = start("guess", &two_apps("guess"), &[]);
+    let js = site.get("/_lorisse/talk.js").text();
+    let css = site.get("/_lorisse/talk.css").text();
+    assert!(css.contains("#lorisse-talk .lt-guess { color: var(--lt-muted)"), "the guess has no lighter tone");
+    assert!(js.contains("made(\"span\", \"lt-guess\")"));
+    for word in ["GUESS_EVERY_MILLISECONDS = 1500", "GUESS_LEAST_SECONDS = 1", "guessing !== null", "field.readOnly = true", "field.readOnly = false"] {
+        assert!(js.contains(word), "the script lacks {word}");
+    }
+    let paths: Vec<&str> = js.split("post(\"").skip(1).map(|rest| &rest[..rest.find('"').unwrap()]).collect();
+    assert!(paths.iter().all(|p| ["/new", "/ask", "/hear"].contains(p)), "{paths:?}");
+    assert_eq!(paths.iter().filter(|p| **p == "/hear").count(), 2, "{paths:?}");
+    assert_eq!(js.matches("fetch(").count(), 2);
+    let mut headers: Vec<&str> = js.split("\"X-").skip(1).map(|rest| &rest[..rest.find('"').unwrap()]).collect();
+    headers.sort_unstable();
+    headers.dedup();
+    assert_eq!(headers, ["Conversation", "First", "Page-Token"]);
+    let guess = js.split("async function guessSound").nth(1).unwrap().split("async function startRecording").next().unwrap();
+    assert!(!guess.contains("voiceSays") && !guess.contains("field.value ="), "a guess says or changes something");
+    let hearing = js.split("async function hearSound").nth(1).unwrap();
+    assert_eq!(hearing.matches("guessOff()").count(), 2, "the stop's answer does not take the guess's place");
+    let stop = js.split("async function stopRecording").nth(1).unwrap().split("async function toWav").next().unwrap();
+    assert!(stop.find("await guessing").unwrap() < stop.find("toWav(").unwrap(), "the stop does not wait for the guess");
+}
+
+#[test]
 fn a_sentence_for_an_app_is_taken_from_its_own_view_only() {
     let site = start("own", &two_apps("own"), &[]);
     let cave = site.token("cave");
