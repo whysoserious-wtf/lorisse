@@ -27,6 +27,9 @@
 #lorisse-talk footer.voice { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "mic field send"; align-items: end; }
 #lorisse-talk footer.voice textarea { grid-area: field; align-self: stretch; }
 #lorisse-talk footer.voice .lt-send { grid-area: send; }
+#lorisse-talk .lt-heard { grid-area: field; align-self: stretch; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; border: 1px solid var(--lt-line); border-radius: .6rem; padding: .5rem .7rem; min-height: 3rem; max-height: 40vh; }
+#lorisse-talk .lt-heard[hidden], #lorisse-talk textarea[hidden] { display: none; }
+#lorisse-talk .lt-guess { color: var(--lt-muted); font-style: italic; }
 #lorisse-talk .lt-mic { grid-area: mic; min-width: 72px; min-height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
 #lorisse-talk .lt-mic.recording { background: var(--lt-failed); border-color: var(--lt-failed); color: var(--lt-bg); }
 @media (max-width: 600px) {

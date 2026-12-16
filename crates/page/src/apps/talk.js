@@ -169,15 +169,86 @@ function build(talk) {
 
 // The voice: one touch records, the next stops; the sound goes to /hear as a
 // WAV of 16 kHz, one channel, 16 bits; the text comes back into the field, never sent.
+// While it records, the sound so far goes to the same /hear now and then, and
+// its text is shown after the field's own as a guess, which the stop replaces.
 function voice(micButton, voiceLine, field, post) {
   const MOST_MILLISECONDS = 60000;
+  const GUESS_EVERY_MILLISECONDS = 1500;
+  const GUESS_LEAST_SECONDS = 1;
   let recording = null;
   let voiceBusy = false;
+  let guessing = null;
+  let guessLeft = 0;
+  const heardLine = made("div", "lt-heard");
+  heardLine.setAttribute("aria-live", "polite");
+  heardLine.hidden = true;
+  field.after(heardLine);
 
   function voiceSays(text, failed) {
     voiceLine.textContent = text;
     voiceLine.className = failed ? "lt-voice-line failed" : "lt-voice-line";
     voiceLine.hidden = text === "";
+  }
+
+  // The field's own text, then the guess in its lighter tone; both as text.
+  function showGuess(guess) {
+    const own = made("span");
+    own.textContent = field.value;
+    const guessed = made("span", "lt-guess");
+    guessed.textContent = guess === "" || field.value === "" ? guess : " " + guess;
+    heardLine.replaceChildren(own, guessed);
+  }
+
+  function guessOn() {
+    field.readOnly = true;
+    field.hidden = true;
+    heardLine.hidden = false;
+    showGuess("");
+  }
+
+  function guessOff() {
+    heardLine.hidden = true;
+    heardLine.replaceChildren();
+    field.hidden = false;
+    field.readOnly = false;
+  }
+
+  function joined(chunks) {
+    const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    const samples = new Float32Array(length);
+    let at = 0;
+    for (const chunk of chunks) {
+      samples.set(chunk, at);
+      at += chunk.length;
+    }
+    return samples;
+  }
+
+  // One guess at a time, a second and a half after the last left, none before a second.
+  function guessNow() {
+    const now = Date.now();
+    if (recording === null || guessing !== null || now - guessLeft < GUESS_EVERY_MILLISECONDS) return;
+    const rate = recording.context.sampleRate;
+    const samples = joined(recording.chunks);
+    if (samples.length < rate * GUESS_LEAST_SECONDS) return;
+    guessLeft = now;
+    const mine = recording;
+    guessing = guessSound(samples, rate, mine).finally(() => {
+      guessing = null;
+    });
+  }
+
+  // A guess that fails says nothing and changes nothing (C-7.6).
+  async function guessSound(samples, rate, mine) {
+    try {
+      const wav = await toWav(samples, rate);
+      if (recording !== mine) return;
+      const reply = await post("/hear", wav, { "Content-Type": "audio/wav" });
+      const text = (await reply.text()).trim();
+      if (reply.ok && text !== "" && recording === mine) showGuess(text);
+    } catch (error) {
+      return;
+    }
   }
 
   async function startRecording() {
@@ -206,19 +277,23 @@ function voice(micButton, voiceLine, field, post) {
     source.connect(processor);
     processor.connect(context.destination);
     const timer = setTimeout(stopRecording, MOST_MILLISECONDS);
-    recording = { stream, context, source, processor, chunks, timer };
+    const ticker = setInterval(guessNow, 250);
+    recording = { stream, context, source, processor, chunks, timer, ticker };
+    guessLeft = 0;
     voiceBusy = false;
     micButton.classList.add("recording");
     micButton.setAttribute("aria-pressed", "true");
+    guessOn();
     voiceSays("Recording…", false);
   }
 
   async function stopRecording() {
     if (recording === null) return;
-    const { stream, context, source, processor, chunks, timer } = recording;
+    const { stream, context, source, processor, chunks, timer, ticker } = recording;
     recording = null;
     voiceBusy = true;
     clearTimeout(timer);
+    clearInterval(ticker);
     processor.disconnect();
     source.disconnect();
     stream.getTracks().forEach((track) => track.stop());
@@ -226,22 +301,20 @@ function voice(micButton, voiceLine, field, post) {
     await context.close();
     micButton.classList.remove("recording");
     micButton.setAttribute("aria-pressed", "false");
-    const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-    if (length === 0) {
+    voiceSays("Waiting for the text…", false);
+    if (guessing !== null) await guessing;
+    const samples = joined(chunks);
+    if (samples.length === 0) {
+      guessOff();
       voiceBusy = false;
       voiceSays("", false);
       return;
-    }
-    const samples = new Float32Array(length);
-    let at = 0;
-    for (const chunk of chunks) {
-      samples.set(chunk, at);
-      at += chunk.length;
     }
     let wav;
     try {
       wav = await toWav(samples, rate);
     } catch (error) {
+      guessOff();
       voiceBusy = false;
       voiceSays("The page could not make the sound: nothing sent.", true);
       return;
@@ -283,12 +356,14 @@ function voice(micButton, voiceLine, field, post) {
     return new Blob([view], { type: "audio/wav" });
   }
 
+  // The text of the whole sound takes the guess's place, or the line says why not.
   async function hearSound(wav) {
     micButton.disabled = true;
     voiceSays("Waiting for the text…", false);
     try {
       const reply = await post("/hear", wav, { "Content-Type": "audio/wav" });
       const text = (await reply.text()).trim();
+      guessOff();
       if (reply.ok) {
         if (text !== "") field.value = field.value === "" ? text : field.value + " " + text;
         voiceSays("", false);
@@ -299,6 +374,7 @@ function voice(micButton, voiceLine, field, post) {
         voiceSays(text, true);
       }
     } catch (error) {
+      guessOff();
       voiceSays("The page could not reach the program.", true);
     } finally {
       voiceBusy = false;

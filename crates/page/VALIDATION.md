@@ -11,7 +11,7 @@ Human file; format: `docs/contract_spec.md`.
 This part is validated two ways:
 
 - **By the gate**: the program is started on a free port of the machine's own address and spoken to in HTTP, with a stand-in script that echoes, sleeps, fails or hears; neither the network nor a browser is needed. Promise by promise, it is in the table at the end.
-- **By hand**: the steps come after Lorisse's try with a browser and the real scripts; she writes them here. The recording (the microphone, the button, the sound the page makes) is checked by hand only: the page's own code cannot run in a test.
+- **By hand**: the steps come after Lorisse's try with a browser and the real scripts; she writes them here. The recording (the microphone, the button, the sound the page makes) is checked by hand only: the page's own code cannot run in a test. The guess shown while recording (C-7.6) is seen only by hand, on a device, by the owner.
 
 ## For the gate: one row a promise
 
@@ -36,6 +36,7 @@ For the gate, which checks that each promise of the contract has one row here, a
 | C-7.3 | a sound reaches the hearing script unchanged, with no argument, and its text comes back; the page's code puts it after the field's text and does not send it | 2 checks · input | the text landing in the field, after Lorisse's try |
 | C-7.4 | another voice, a failure, a hearing past its time: one line each and nothing of what was printed; the sound and the sentence after it still answered | 1 check · output | after Lorisse's try |
 | C-7.5 | a sound without the token, with a wrong one, from another origin or `null`, or not from an allowed origin: refused, nothing run; a sound over its size refused, one at its size taken, a sentence keeping its own size; no file written, one printed line, nothing of the sound | 3 checks · input | — |
+| C-7.6 | the page's code: the guess's class in the style and used by the script; posts to the one hearing route and no new one, no new header; a guess that fails says and changes nothing; the stop waits for the guess and its answer takes the guess's place; the field read-only while recording; nothing of the guess without a hearing script. The guess itself cannot run in a test | 1 check · output | the guess seen only by hand, on a device, by the owner |
 | Behaviour | the script or the hearing script not there, or a folder: the program does not start and names the path; an empty sentence runs nothing | 5 checks · output | — |
 | Behaviour | the microphone refused by the browser: the page's code holds the line that says so | 1 check · output | after Lorisse's try |
 | Behaviour | a sound while another is heard: one line, nothing run, while a sentence still passes | 1 check · output | — |
