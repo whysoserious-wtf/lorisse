@@ -1,5 +1,5 @@
 //! The VALIDATION.md table for the app's file of a held start, one test a check: C-7.8 to
-//! C-7.11 and their three Behaviour rows. The program is started with its variables set for it
+//! C-7.12 and their three Behaviour rows. The program is started with its variables set for it
 //! alone, and asked over stdin, without Claude, on temporary copies of the sample.
 
 mod common;
@@ -84,13 +84,15 @@ fn app_c_7_8_the_app_s_tools_are_declared_only_when_the_start_names_the_file_and
     assert_eq!(names(&reads).len(), 20);
     assert!(names(&reads).contains(&"app_data".to_string()) && !names(&reads).contains(&"app_data_write".to_string()));
     let both = cards(&start(&folder, Some(&file), Some("1")));
-    assert_eq!(names(&both)[19..], ["app_data", "app_data_write"]);
+    assert_eq!(names(&both)[19..], ["app_data", "app_data_write", "app_data_row"]);
     assert!(keys(card(&both, "app_data")).is_empty(), "app_data takes no argument");
     assert_eq!(keys(card(&both, "app_data_write")), ["content"], "no path is taken");
+    assert_eq!(keys(card(&both, "app_data_row")), ["list", "id", "row", "set"], "no path is taken");
     let hints = |c: &Json| c.get("annotations").and_then(|a| a.get("readOnlyHint")).cloned();
     assert_eq!(hints(card(&both, "app_data")), Some(Json::Bool(true)));
     assert_eq!(hints(card(&both, "app_data_write")), Some(Json::Bool(false)));
-    for name in ["app_data", "app_data_write"] {
+    assert_eq!(hints(card(&both, "app_data_row")), Some(Json::Bool(false)));
+    for name in ["app_data", "app_data_write", "app_data_row"] {
         let said = card(&both, name).get("description").and_then(Json::as_str).unwrap();
         assert!(said.contains("never the memory itself"), "{name}: {said}");
     }
@@ -247,11 +249,18 @@ fn app_behaviour_a_start_that_may_only_read_the_file_has_no_writing_tool() {
     let file = place.path().join("data.json").to_string_lossy().into_owned();
     let env = start(&folder, Some(&file), None);
     assert!(!names(&cards(&env)).contains(&"app_data_write".to_string()));
-    let lines = [call_line(1, "app_data_write", &content("{}")), call_line(2, "app_data", "{}")];
+    assert!(!names(&cards(&env)).contains(&"app_data_row".to_string()));
+    let row = r#"{"list":"kept","id":"a"}"#;
+    let lines = [
+        call_line(1, "app_data_write", &content("{}")),
+        call_line(2, "app_data_row", row),
+        call_line(3, "app_data", "{}"),
+    ];
     let replies = talk_with(program(&env, None), &lines);
-    let refused = replies[0].get("error").and_then(|e| e.get("message")).and_then(Json::as_str);
-    assert_eq!(refused, Some("Unknown tool: app_data_write"));
-    assert_eq!(answer_of(&replies[1]).0, format!("{APP_LINE}\n{{\"kept\": true}}"));
+    let refused = |r: &Json| r.get("error").and_then(|e| e.get("message")).and_then(Json::as_str).map(String::from);
+    assert_eq!(refused(&replies[0]).as_deref(), Some("Unknown tool: app_data_write"));
+    assert_eq!(refused(&replies[1]).as_deref(), Some("Unknown tool: app_data_row"));
+    assert_eq!(answer_of(&replies[2]).0, format!("{APP_LINE}\n{{\"kept\": true}}"));
     assert_eq!(fs::read_to_string(place.path().join("data.json")).unwrap(), "{\"kept\": true}");
 }
 
@@ -311,4 +320,183 @@ fn app_c_7_11_held_attach_and_every_tool_that_takes_a_path_of_the_machine_is_ref
     assert!(!place.path().join("New").exists());
     let free = ask_one(copy.path(), "attach", &format!(r#"{{"piece":"M-0001","path":"{bill}"}}"#));
     assert!(free.starts_with("Attached bill.txt to M-0001"), "not held, as before: {free}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// C-7.12 one row changed, every other value kept (3 checks)
+// ---------------------------------------------------------------------------------------------
+
+/// The cellar the row tests start from: list rows, object rows, a plain value, an object.
+const CELLAR: &str = r#"{"title":"Cellar","bottles":[["1","Chinon",2019,6],["2","Bourgueil",2020,3],["3","Saumur",2018,1.50]],"count":3,"people":[{"name":"Sam","id":"sam"},{"id":"ann","name":"Ann"}],"meta":{"v":1,"by":"agent"}}"#;
+
+/// The arguments of `app_data_row`, each text given as a JSON string.
+fn row_args(list: &str, id: &str, row: Option<&str>, set: Option<&str>) -> String {
+    let mut members = vec![format!(r#""list":{}"#, quoted(list)), format!(r#""id":{}"#, quoted(id))];
+    members.extend(row.map(|r| format!(r#""row":{}"#, quoted(r))));
+    members.extend(set.map(|s| format!(r#""set":{}"#, quoted(s))));
+    format!("{{{}}}", members.join(","))
+}
+
+/// The file read back as JSON.
+fn parsed(path: &Path) -> Json {
+    common::json::parse(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The rows of the list `key` of `file`.
+fn rows(file: &Json, key: &str) -> Vec<Json> {
+    match file.get(key) {
+        Some(Json::Array(rows)) => rows.clone(),
+        other => panic!("{key} is a list: {other:?}"),
+    }
+}
+
+#[test]
+fn app_c_7_12_a_row_is_replaced_in_place_put_at_the_end_or_removed_and_every_other_value_is_kept() {
+    let copy = Temp::sample("app_row");
+    let place = Temp::empty("app_row_file");
+    place.write("cellar.json", CELLAR);
+    let folder = copy.path().to_string_lossy().into_owned();
+    let path = place.path().join("cellar.json");
+    let file = path.to_string_lossy().into_owned();
+    let p = shown(&path);
+    let before = common::json::parse(CELLAR).unwrap();
+    let memory = files_of(copy.path());
+    let env = start(&folder, Some(&file), Some("1"));
+    let said = ask(&env, None, &[("app_data_row", &row_args("bottles", "2", Some(r#"["2","Bourgueil",2020,2]"#), None))]);
+    assert_eq!(said[0], format!("The app's file {p} is written: replaced the row \"2\" in the list \"bottles\", which now holds 3 rows."));
+    let after = parsed(&path);
+    let (old, new) = (rows(&before, "bottles"), rows(&after, "bottles"));
+    assert_eq!(new[0], old[0], "the rows before it kept");
+    assert_eq!(new[1], common::json::parse(r#"["2","Bourgueil",2020,2]"#).unwrap(), "replaced in place");
+    assert_eq!(new[2], old[2], "the rows after it kept, 1.50 as written");
+    let keys = |j: &Json| match j {
+        Json::Object(m) => m.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    assert_eq!(keys(&after), ["title", "bottles", "count", "people", "meta"], "the top-level keys in their order");
+    for key in ["title", "count", "people", "meta"] {
+        assert_eq!(after.get(key), before.get(key), "{key} kept");
+    }
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\n    [\"2\",\"Bourgueil\",2020,2],\n"), "one row a line: {text}");
+    let said = ask(
+        &env,
+        None,
+        &[
+            ("app_data_row", &row_args("bottles", "4", Some(r#"["4","Vouvray",2021,12]"#), None)),
+            ("app_data_row", &row_args("bottles", "1", None, None)),
+            ("app_data_row", &row_args("people", "ann", Some(r#"{"id":"ann","name":"Anne"}"#), None)),
+            ("app_data_row", &row_args("people", "lee", Some(r#"{"name":"Lee","id":"lee"}"#), None)),
+            ("app_data_row", &row_args("people", "sam", None, None)),
+        ],
+    );
+    assert_eq!(said[0], format!("The app's file {p} is written: put the row \"4\" at the end of the list \"bottles\", which now holds 4 rows."));
+    assert_eq!(said[1], format!("The app's file {p} is written: removed the row \"1\" from the list \"bottles\", which now holds 3 rows."));
+    assert_eq!(said[2], format!("The app's file {p} is written: replaced the row \"ann\" in the list \"people\", which now holds 2 rows."));
+    assert_eq!(said[3], format!("The app's file {p} is written: put the row \"lee\" at the end of the list \"people\", which now holds 3 rows."));
+    assert_eq!(said[4], format!("The app's file {p} is written: removed the row \"sam\" from the list \"people\", which now holds 2 rows."));
+    let last = parsed(&path);
+    let ids = |rows: Vec<Json>| rows.iter().map(|r| r.to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(rows(&last, "bottles")), [r#"["2","Bourgueil",2020,2]"#, r#"["3","Saumur",2018,1.50]"#, r#"["4","Vouvray",2021,12]"#]);
+    assert_eq!(ids(rows(&last, "people")), [r#"{"id":"ann","name":"Anne"}"#, r#"{"name":"Lee","id":"lee"}"#]);
+    assert_eq!(keys(&last), ["title", "bottles", "count", "people", "meta"]);
+    assert_eq!(last.get("meta"), before.get("meta"));
+    let read = ask(&env, None, &[("app_data", "{}")]);
+    assert_eq!(read[0], format!("{APP_LINE}\n{}", fs::read_to_string(&path).unwrap()), "app_data gives what was written");
+    assert_eq!(files_of(place.path()).len(), 1, "nothing left beside the file");
+    assert_eq!(files_of(copy.path()), memory, "the memory folder untouched");
+}
+
+#[test]
+fn app_c_7_12_set_writes_plain_values_at_the_top_and_never_a_list_or_an_object() {
+    let copy = Temp::sample("app_set");
+    let place = Temp::empty("app_set_file");
+    place.write("cellar.json", CELLAR);
+    let folder = copy.path().to_string_lossy().into_owned();
+    let path = place.path().join("cellar.json");
+    let file = path.to_string_lossy().into_owned();
+    let env = start(&folder, Some(&file), Some("1"));
+    let said = ask(
+        &env,
+        None,
+        &[
+            ("app_data_row", &row_args("bottles", "4", Some(r#"["4","Vouvray",2021,12]"#), Some(r#"{"count":4,"updated":"2026-12-16","seen":null,"open":true}"#))),
+            ("app_data_row", &row_args("bottles", "4", Some(r#"["4","Vouvray",2021,11]"#), Some(r#"{"people":3}"#))),
+            ("app_data_row", &row_args("bottles", "4", Some(r#"["4","Vouvray",2021,11]"#), Some(r#"{"meta":"none"}"#))),
+            ("app_data_row", &row_args("bottles", "4", Some(r#"["4","Vouvray",2021,11]"#), Some(r#"{"count":[4]}"#))),
+            ("app_data_row", &row_args("bottles", "4", Some(r#"["4","Vouvray",2021,11]"#), Some(r#"{"count":{"n":4}}"#))),
+        ],
+    );
+    assert!(said[0].ends_with("which now holds 4 rows. Set at its top: count, updated, seen, open."), "{}", said[0]);
+    let after = parsed(&path);
+    let text = fs::read_to_string(&path).unwrap();
+    assert_eq!(after.get("count"), Some(&Json::Number("4".into())), "set in place");
+    assert_eq!(after.get("updated"), Some(&Json::str("2026-12-16")));
+    assert_eq!(after.get("seen"), Some(&Json::Null));
+    assert_eq!(after.get("open"), Some(&Json::Bool(true)));
+    let at = |k: &str| text.find(&format!("\"{k}\":")).unwrap();
+    assert!(at("title") < at("bottles") && at("bottles") < at("count") && at("count") < at("people"), "{text}");
+    assert!(at("meta") < at("updated") && at("updated") < at("seen") && at("seen") < at("open"), "new keys at the end: {text}");
+    let names_a_list = |k: &str| format!("\"set\" names \"{k}\", a list or an object at the file's top, and sets plain values only: the app's file stays as it was.");
+    assert_eq!(said[1], names_a_list("people"));
+    assert_eq!(said[2], names_a_list("meta"));
+    let not_plain = "\"set\" gives \"count\" a value that is not plain (a text, a number, true, false or null): the app's file stays as it was.";
+    assert_eq!(said[3], not_plain);
+    assert_eq!(said[4], not_plain);
+    assert_eq!(fs::read_to_string(&path).unwrap(), text, "each refusal left the file as it was");
+}
+
+#[test]
+fn app_c_7_12_a_change_that_cannot_be_made_is_said_in_one_sentence_and_the_file_stays() {
+    let copy = Temp::sample("app_row_refused");
+    let place = Temp::empty("app_row_refused_file");
+    let folder = copy.path().to_string_lossy().into_owned();
+    let path = place.path().join("cellar.json");
+    let file = path.to_string_lossy().into_owned();
+    let p = shown(&path);
+    let env = start(&folder, Some(&file), Some("1"));
+    let put = row_args("bottles", "9", Some(r#"["9","Anjou"]"#), None);
+    // A file that does not exist yet: refused, and not made.
+    let said = ask(&env, None, &[("app_data_row", &put)]);
+    assert_eq!(said[0], format!("The app's file {p} does not exist yet: app_data_row changes a file that is there, and nothing was written."));
+    assert!(files_of(place.path()).is_empty(), "no file made");
+    let not_object = format!("The app's file {p} is not a JSON object: it stays as it was.");
+    for (content, why) in [("[1,2]", &not_object), ("{\"half\": ", &not_object), ("\"text\"", &not_object)] {
+        place.write("cellar.json", content);
+        let said = ask(&env, None, &[("app_data_row", &put)]);
+        assert_eq!(&said[0], why, "{content}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), content);
+    }
+    let big = format!(r#"{{"bottles":[["1","{}"]]}}"#, "x".repeat(2 * 1024 * 1024 - 40));
+    place.write("cellar.json", CELLAR);
+    let stays = "the app's file stays as it was.";
+    let cases: Vec<(String, String)> = vec![
+        (row_args("cases", "9", Some(r#"["9"]"#), None), format!("The app's file has no list \"cases\" at its top: {stays}")),
+        (row_args("title", "9", Some(r#"["9"]"#), None), format!("\"title\" at the top of the app's file is not a list: {stays}")),
+        (row_args("meta", "9", None, None), format!("\"meta\" at the top of the app's file is not a list: {stays}")),
+        (row_args("bottles", "9", Some(r#"["9", "#), None), format!("The row given is not JSON (unexpected character at 6): {stays}")),
+        (row_args("bottles", "9", Some("not JSON"), None), format!("The row given is not JSON (bad literal at 0): {stays}")),
+        (row_args("bottles", "9", Some(r#""9""#), None), format!("The row given is neither a list nor an object, so it has no identifier: {stays}")),
+        (row_args("bottles", "9", Some(r#"["8","Anjou"]"#), None), format!("The row given has the identifier \"8\", not \"9\": {stays}")),
+        (row_args("people", "9", Some(r#"{"name":"Nine"}"#), None), format!("The row given has no identifier, and \"9\" was asked: {stays}")),
+        (row_args("bottles", "9", Some(r#"["9"]"#), Some("not JSON")), format!("\"set\" is not a JSON object of keys to plain values: {stays}")),
+        (row_args("bottles", "9", Some(r#"["9"]"#), Some("[1]")), format!("\"set\" is not a JSON object of keys to plain values: {stays}")),
+        (row_args("bottles", "9", None, None), format!("The list \"bottles\" holds no row \"9\" to remove: {stays}")),
+        (r#"{"list":"bottles","id":"2","row":["2","Bourgueil"]}"#.into(), format!("\"row\" is not a text holding JSON: {stays}")),
+        (r#"{"list":"bottles","id":"2","row":null}"#.into(), format!("\"row\" is not a text holding JSON: {stays}")),
+        (r#"{"list":"bottles","id":"2","set":{"count":2}}"#.into(), format!("\"set\" is not a text holding a JSON object: {stays}")),
+        (r#"{"list":"bottles","id":2}"#.into(), "app_data_row needs \"list\" and \"id\" as texts: the key of a list at the file's top and the identifier of one row.".into()),
+        (r#"{"id":"2"}"#.into(), "app_data_row needs \"list\" and \"id\" as texts: the key of a list at the file's top and the identifier of one row.".into()),
+    ];
+    let calls: Vec<(&str, &str)> = cases.iter().map(|(a, _)| ("app_data_row", a.as_str())).collect();
+    let said = ask(&env, None, &calls);
+    for ((args, why), got) in cases.iter().zip(&said) {
+        assert_eq!(got, why, "{args}");
+    }
+    assert_eq!(fs::read_to_string(&path).unwrap(), CELLAR, "every refusal left the file as it was");
+    place.write("cellar.json", &big);
+    let said = ask(&env, None, &[("app_data_row", &row_args("bottles", "2", Some(&format!(r#"["2","{}"]"#, "y".repeat(200))), None))]);
+    assert!(said[0].starts_with("The app's data would be ") && said[0].ends_with(&format!("bytes, over the 2097152 this start takes: {stays}")), "{}", said[0]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), big, "the file as it was");
+    assert_eq!(files_of(place.path()).len(), 1, "nothing left beside the file");
 }

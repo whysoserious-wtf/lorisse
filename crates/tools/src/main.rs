@@ -146,6 +146,7 @@ fn answer(tool: &str, args: Option<&Json>) -> Json {
             "search" | "read" | "links" => reading::call(tool, arg),
             "app_data" => shared::app::read(),
             "app_data_write" => shared::app::write(args),
+            "app_data_row" => shared::app::row(args),
             _ => shared::write::call(tool, args),
         }
     });
@@ -254,6 +255,19 @@ fn tool_list() -> Vec<Json> {
             "app_data_write",
             "Replaces the data file of the app this start serves, whole, with the content given: JSON, at most 2 MiB; the app's view reads it, and a content refused leaves the file as it was. It is made from the person's memory, never the memory itself: nothing is filed. Use it when what the memory holds for the app has changed, writing the whole file each time.",
             &[Arg("content", Of::Text, "the app's data, whole, as JSON text", true)],
+            Does::Replaces,
+        ));
+    }
+    if shared::app::declared("app_data_row") {
+        list.push(card(
+            "app_data_row",
+            "Changes one row of the data file of the app this start serves, never the memory itself: in the list named at the file's top, the row with the identifier given (a list's first member, or an object's \"id\") is replaced, added at the end when none has it, or removed when no row is given; plain values can be set at the top too. Every other value stays as it was, and a change refused leaves the file as it was. Use it rather than app_data_write when one row changed.",
+            &[
+                Arg("list", Of::Text, "the key of a list at the file's top", true),
+                Arg("id", Of::Text, "the identifier of the row: a list row's first member, an object row's \"id\"", true),
+                Arg("row", Of::Text, "the new row, as JSON text, its own identifier the one given; left out, the row is removed", false),
+                Arg("set", Of::Text, "a JSON object, as text, of top-level keys to plain values (texts, numbers, true, false, null)", false),
+            ],
             Does::Replaces,
         ));
     }
