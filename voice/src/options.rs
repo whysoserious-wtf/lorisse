@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage:\n  \
-     lorisse-voice serve --model <speech model file> [--listen <address:port>] [--only <name>]... [--seconds <n>] [--same <score>]\n  \
+     lorisse-voice serve --model <speech model file> [--listen <address:port>] [--only <name>]... [--seconds <n>] [--same <score>] [--teach-next <name>]\n  \
      lorisse-voice teach <name> --model <speech model file>\n  \
      lorisse-voice hear <file.wav> --model <speech model file>\n\
      each also takes [--voice-model <file>] [--voices <file>]";
@@ -30,7 +30,12 @@ pub struct Serve {
     pub only: Vec<String>,
     pub seconds: u64,
     pub same: f32,
+    /// The name the next sound long enough is learned under; once.
+    pub teach_next: Option<String>,
 }
+
+/// The least a sound must last to be learned from, as `teach` asks.
+pub const TEACH_SECONDS: usize = 8;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -56,6 +61,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     let mut only = Vec::new();
     let mut seconds = DEFAULT_SECONDS;
     let mut same = DEFAULT_SAME;
+    let mut teach_next = None;
     let serving = command == "serve";
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -82,6 +88,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
                     format!("lorisse-voice: --same takes a score from 0 to 1, not {given}")
                 })?;
             }
+            "--teach-next" if serving && teach_next.is_none() => {
+                let name = value(&mut args, &arg)?;
+                if !crate::voices::name_ok(&name) {
+                    return Err(format!(
+                        "lorisse-voice: --teach-next takes a voice's name, 1 to 40 letters, digits, - or _, not {name}"
+                    ));
+                }
+                teach_next = Some(name);
+            }
             other => return Err(format!("lorisse-voice: unknown option {other} for {command}. {USAGE}")),
         }
     }
@@ -93,7 +108,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         speech,
     };
     Ok(match command.as_str() {
-        "serve" => Command::Serve(Serve { models, listen, only, seconds, same }),
+        "serve" => Command::Serve(Serve { models, listen, only, seconds, same, teach_next }),
         "teach" => {
             let name = positional.unwrap_or_default();
             if !crate::voices::name_ok(&name) {
@@ -105,6 +120,14 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         }
         _ => Command::Hear { wav: PathBuf::from(positional.unwrap_or_default()), models },
     })
+}
+
+/// Every name of `--only` is taught, or is the one the next sound will teach.
+pub fn only_taught(s: &Serve, taught: &[String]) -> Result<(), String> {
+    match s.only.iter().find(|n| !taught.contains(n) && s.teach_next.as_ref() != Some(n)) {
+        Some(missing) => Err(format!("lorisse-voice: --only {missing}: no voice was taught under that name")),
+        None => Ok(()),
+    }
 }
 
 fn value(args: &mut impl Iterator<Item = String>, name: &str) -> Result<String, String> {
@@ -156,6 +179,21 @@ mod tests {
         assert_eq!((s.seconds, s.same), (5, 0.6));
         assert_eq!(s.models.voice, PathBuf::from("v.onnx"));
         assert_eq!(s.models.voices, PathBuf::from("w.txt"));
+        assert_eq!(s.teach_next, None);
+        let Command::Serve(s) = parse(line(&["serve", "--model", "a.bin", "--teach-next", "cecile"])).unwrap() else {
+            panic!()
+        };
+        assert_eq!(s.teach_next.as_deref(), Some("cecile"));
+    }
+
+    #[test]
+    fn only_takes_the_names_taught_and_the_one_to_learn() {
+        let given = ["serve", "--model", "a.bin", "--only", "anna", "--only", "cecile"];
+        let Command::Serve(mut s) = parse(line(&given)).unwrap() else { panic!() };
+        let taught = vec!["anna".to_string()];
+        assert!(only_taught(&s, &taught).unwrap_err().contains("cecile"));
+        s.teach_next = Some("cecile".into());
+        assert!(only_taught(&s, &taught).is_ok());
     }
 
     #[test]
@@ -179,6 +217,10 @@ mod tests {
             &["serve", "--model", "a", "--same", "many"],
             &["serve", "--model", "a", "--only", "a b"],
             &["serve", "--model", "a", "--shell"],
+            &["serve", "--model", "a", "--teach-next"],
+            &["serve", "--model", "a", "--teach-next", "a b"],
+            &["serve", "--model", "a", "--teach-next", "anna", "--teach-next", "bob"],
+            &["teach", "anna", "--model", "a", "--teach-next", "anna"],
             &["teach", "--model", "a"],
             &["teach", "a b", "--model", "a"],
             &["teach", "anna", "--model", "a", "--listen", "0.0.0.0:1"],

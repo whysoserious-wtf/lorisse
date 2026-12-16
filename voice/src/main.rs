@@ -42,9 +42,9 @@ fn start(command: Command) -> Result<(), String> {
 #[cfg(feature = "engines")]
 mod run {
     use lorisse_voice::engine::Engine;
-    use lorisse_voice::options::{Models, Serve, MOST_SECONDS};
+    use lorisse_voice::options::{self, Models, Serve, MOST_SECONDS, TEACH_SECONDS};
     use lorisse_voice::real::{self, Real};
-    use lorisse_voice::server::{self, Log, Settings};
+    use lorisse_voice::server::{self, Learn, Log, Settings};
     use lorisse_voice::{mic, voices, wav};
     use std::io::{self, BufRead, Write};
     use std::path::Path;
@@ -63,18 +63,22 @@ mod run {
 
     pub fn serve(s: Serve) -> Result<(), String> {
         let taught = voices::load(&s.models.voices);
-        let names = voices::names(&taught);
-        if let Some(missing) = s.only.iter().find(|n| !names.contains(n)) {
-            return Err(format!("lorisse-voice: --only {missing}: no voice was taught under that name"));
-        }
+        options::only_taught(&s, &voices::names(&taught))?;
         let voices_known = known(&taught);
         let engine = Real::load(&s.models, taught)?;
         let listener = server::bind(&s.listen)?;
         let address = listener.local_addr().map_err(|e| format!("lorisse-voice: {e}"))?;
         print_line(&format!("listening on http://{address}"));
         print_line(&format!("known voices: {voices_known}"));
+        if s.teach_next.is_some() {
+            print_line(&format!(
+                "waiting to learn a voice: the next sound of {TEACH_SECONDS} seconds or more becomes its print"
+            ));
+        }
         let log: Log = Arc::new(print_line);
-        let settings = Settings { only: s.only, seconds: s.seconds, same: s.same };
+        let file = s.models.voices.clone();
+        let learn = s.teach_next.map(|name| Learn { name, file });
+        let settings = Settings { only: s.only, seconds: s.seconds, same: s.same, learn };
         server::run(listener, Box::new(engine), settings, log);
         Ok(())
     }
@@ -91,7 +95,7 @@ mod run {
         io::stdout().flush().ok();
         let _ = lines.next();
         let sound = mic::record(&mic, &mut lines)?;
-        if sound.len() < 8 * wav::RATE as usize || wav::is_silent(&sound) {
+        if sound.len() < TEACH_SECONDS * wav::RATE as usize || wav::is_silent(&sound) {
             return Err("lorisse-voice: too short or too quiet: at least 8 seconds of speech, try again".into());
         }
         let print = real::print_of(&mut extractor, &sound).map_err(|e| format!("lorisse-voice: no voice print: {e}"))?;
