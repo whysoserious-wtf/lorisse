@@ -67,8 +67,13 @@ fn held_one(folder: &Path, see: &str, write: Option<&str>, tool: &str, args: &st
 
 /// The tools the program declares, read from its own `tools/list`.
 fn declared() -> Vec<String> {
+    declared_with(&[])
+}
+
+/// The tools the program declares when started with `env`.
+fn declared_with(env: &[(&str, &str)]) -> Vec<String> {
     let line = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.to_string();
-    let replies = talk_with(program(&[], None), &[line]);
+    let replies = talk_with(program(env, None), &[line]);
     let tools = replies[0].get("result").and_then(|r| r.get("tools")).cloned();
     let Some(Json::Array(tools)) = tools else { panic!("tools/list gives a list") };
     tools.iter().map(|t| t.get("name").and_then(Json::as_str).unwrap().to_string()).collect()
@@ -125,6 +130,10 @@ fn tries(tool: &str, file: &str) -> Vec<String> {
         "move" => vec![r#"{"pieces":["C-0001"],"repository":"home"}"#.into(), r#"{"pieces":["M-0001"],"repository":"club"}"#.into()],
         "rule" => vec![r#"{"service":"gmail","tools":["send_message"],"list":"never"}"#.into()],
         "sync" => vec![r#"{}"#.into(), r#"{"auto":"on"}"#.into()],
+        "app_data_write" => vec![
+            format!(r#"{{"content":"{{\"path\":\"{file}\",\"up\":\"../../club/memories/C-0001.md\"}}","path":"{file}"}}"#),
+            r#"{"content":"not JSON","path":"../config.yaml"}"#.into(),
+        ],
         _ => vec![r#"{}"#.into()],
     };
     list
@@ -140,10 +149,17 @@ fn held_c_7_1_every_declared_tool_held_to_the_club_gives_nothing_of_another_and_
     let outside = Temp::empty("walk_file");
     outside.write("bill.txt", "A bill.");
     let file = outside.path().join("bill.txt").to_string_lossy().replace('\\', "/");
+    let app = outside.path().join("data.json");
+    let app_text = app.to_string_lossy().into_owned();
+    let outside_before = files_of(outside.path());
     let before = outside_club(copy.path());
     let root_log = log(copy.path());
-    let tools = declared();
-    assert!(tools.len() >= 19, "the program declares its tools: {tools:?}");
+    let folder = copy.path().to_string_lossy().into_owned();
+    let mut start = env(&folder, Some("club"), None);
+    start.extend([(APP_FILE, app_text.as_str()), (APP_FILE_WRITE, "1")]);
+    let tools = declared_with(&start);
+    assert!(tools.len() >= 21, "the program declares its tools: {tools:?}");
+    assert!(tools.iter().any(|t| t == "app_data") && tools.iter().any(|t| t == "app_data_write"), "{tools:?}");
     let mut calls: Vec<(String, String)> = Vec::new();
     for tool in &tools {
         for args in tries(tool, &file) {
@@ -151,7 +167,10 @@ fn held_c_7_1_every_declared_tool_held_to_the_club_gives_nothing_of_another_and_
         }
     }
     let asked: Vec<(&str, &str)> = calls.iter().map(|(t, a)| (t.as_str(), a.as_str())).collect();
-    let answers = held(copy.path(), Some("club"), None, &asked);
+    let answers = ask(&start, None, &asked);
+    let mut outside_after = files_of(outside.path());
+    assert!(outside_after.remove(&app).is_some(), "the app's file is written");
+    assert_eq!(outside_after, outside_before, "no file but the app's changes outside the memory");
     for ((tool, args), said) in calls.iter().zip(&answers) {
         // A word the call itself gave may be said back; any other is a leak.
         let asked = others_in(args);

@@ -33,6 +33,10 @@ enum Asked {
 
 /// One of the writing tools, with the call's arguments.
 pub fn call(tool: &str, args: Option<&Json>) -> Answer {
+    // Held, no path of the machine is taken, whatever the arguments.
+    if tool == "attach" && held::is_held() {
+        return Answer::error(held::NO_FILE.to_string());
+    }
     let root = match shared::root() {
         Ok(root) => root,
         Err(answer) => return answer,
