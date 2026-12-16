@@ -94,10 +94,12 @@ mod run {
         print!("Enter to start > ");
         io::stdout().flush().ok();
         let _ = lines.next();
-        let sound = mic::record(&mic, &mut lines)?;
+        let mut sound = mic::record(&mic, &mut lines)?;
         if sound.len() < TEACH_SECONDS * wav::RATE as usize || wav::is_silent(&sound) {
             return Err("lorisse-voice: too short or too quiet: at least 8 seconds of speech, try again".into());
         }
+        let gain = wav::level(&mut sound);
+        println!("brought to one level: gain x{gain:.1}");
         let print = real::print_of(&mut extractor, &sound).map_err(|e| format!("lorisse-voice: no voice print: {e}"))?;
         drop(sound);
         taught.push((name.to_string(), print));
@@ -108,11 +110,7 @@ mod run {
 
     pub fn hear(file: &Path, models: &Models) -> Result<(), String> {
         let bytes = std::fs::read(file).map_err(|e| format!("lorisse-voice: cannot read {}: {e}", file.display()))?;
-        let sound = match wav::read(&bytes, MOST_SECONDS) {
-            Ok(sound) => sound,
-            Err(wav::Refusal::Format(line)) => return Err(line),
-            Err(wav::Refusal::TooLong) => return Err(format!("Refused: this sound is longer than {MOST_SECONDS} seconds.")),
-        };
+        let mut sound = wav::read(&bytes, MOST_SECONDS).map_err(|refusal| refusal.answer(MOST_SECONDS))?;
         let taught = voices::load(&models.voices);
         println!("known voices: {}", known(&taught));
         let mut engine = Real::load(models, taught)?;
@@ -120,11 +118,13 @@ mod run {
             println!("nothing said");
             return Ok(());
         }
+        let gain = wav::level(&mut sound);
+        println!("brought to one level: gain x{gain:.1}");
         match engine.whose(&sound)? {
             Some((name, score)) => println!("voice: closest {name}, {score:.2}"),
             None => println!("voice: none taught"),
         }
-        println!("text: {}", engine.said(&sound)?);
+        println!("text: {}", engine.said(&wav::for_speech(&sound))?);
         Ok(())
     }
 }

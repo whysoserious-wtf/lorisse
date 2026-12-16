@@ -1,7 +1,7 @@
 //! The service as a hearing script meets it: started on a free port with the fake engine,
 //! spoken to in HTTP. The fake reads the sound's first sample to choose a voice and a text.
 
-use lorisse_voice::fake::Fake;
+use lorisse_voice::fake::{Fake, Given, TONE};
 use lorisse_voice::options;
 use lorisse_voice::server::{self, Learn, Log, Settings};
 use lorisse_voice::voices::Voices;
@@ -29,6 +29,7 @@ struct Running {
     printed: Arc<Mutex<Vec<String>>>,
     asked: Arc<AtomicUsize>,
     learned: Arc<Mutex<Voices>>,
+    given: Arc<Mutex<Vec<Given>>>,
 }
 
 fn settings(only: &[&str], seconds: u64) -> Settings {
@@ -43,8 +44,9 @@ fn start_with(fake: Fake, settings: Settings) -> Running {
     let log: Log = Arc::new(move |line: &str| keep.lock().unwrap().push(line.to_string()));
     let asked = Arc::clone(&fake.asked);
     let learned = Arc::clone(&fake.learned);
+    let given = Arc::clone(&fake.given);
     std::thread::spawn(move || server::run(listener, Box::new(fake), settings, log));
-    Running { address, printed, asked, learned }
+    Running { address, printed, asked, learned, given }
 }
 
 fn start(only: &[&str]) -> Running {
@@ -133,7 +135,7 @@ fn a_sound_is_answered_with_its_text_as_plain_text_only() {
     let answer = voice.hear(&speech(ANNA));
     assert_eq!(answer.status, 200);
     assert_eq!(answer.header("content-type").as_deref(), Some("text/plain; charset=utf-8"));
-    assert_eq!(answer.text(), "heard 8000 samples from anna");
+    assert_eq!(answer.text(), "heard 17600 samples from anna");
 }
 
 // C-4.2
@@ -230,12 +232,166 @@ fn a_body_over_four_mebibytes_is_refused_and_not_heard() {
     assert_eq!(voice.hear(&speech(ANNA)).status, 200);
 }
 
+// C-4.5
+
+/// A WAV of `seconds` whose tone peaks at `level`, its marker scaled with it as the fake reads it.
+fn wav_at(marker: f32, seconds: f32, level: f32) -> Vec<u8> {
+    let spec = hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut out = Cursor::new(Vec::new());
+    let mut w = hound::WavWriter::new(&mut out, spec).unwrap();
+    for i in 0..(seconds * 16_000.0) as usize {
+        let s = if i == 0 { marker * level / TONE } else { level * ((i as f32) * 0.07).sin() };
+        w.write_sample((s * 32768.0) as i16).unwrap();
+    }
+    w.finalize().unwrap();
+    out.into_inner()
+}
+
+impl Running {
+    fn given(&self) -> Vec<Given> {
+        self.given.lock().unwrap().clone()
+    }
+
+    /// The line printed right after the last line that starts with `first`.
+    fn line_after(&self, first: &str) -> String {
+        let printed = self.printed();
+        let at = printed.iter().rposition(|l| l.starts_with(first)).expect("no such line");
+        printed.get(at + 1).cloned().unwrap_or_default()
+    }
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.002
+}
+
+#[test]
+fn a_quiet_sound_and_the_same_loud_reach_the_engine_at_the_same_peak() {
+    let voice = start(&[]);
+    let quiet = voice.hear(&wav_at(ANNA, 1.2, 0.05));
+    assert_eq!(quiet.text(), "heard 19200 samples from anna");
+    let quiet_line = voice.line_after("POST /hear ");
+    let loud = voice.hear(&wav_at(ANNA, 1.2, 0.5));
+    assert_eq!(loud.text(), "heard 19200 samples from anna");
+    let loud_line = voice.line_after("POST /hear ");
+    let given = voice.given();
+    assert_eq!(given.len(), 4, "{given:?}");
+    assert!(given.iter().all(|g| near(g.peak, 0.9)), "{given:?}");
+    assert!(quiet_line.starts_with("sound 1.2 s, peak 0.05, mean 0.04, gain x18.0, score 0.90, open,"), "{quiet_line}");
+    assert!(loud_line.starts_with("sound 1.2 s, peak 0.50, mean 0.35, gain x1.8, score 0.90, open,"), "{loud_line}");
+}
+
+#[test]
+fn a_sound_is_raised_twenty_times_at_most() {
+    let voice = start(&[]);
+    assert_eq!(voice.hear(&wav_at(ANNA, 1.2, 0.02)).status, 200);
+    assert!(voice.line_after("POST /hear ").contains(", peak 0.02, mean 0.01, gain x20.0, "));
+    assert!(voice.given().iter().all(|g| near(g.peak, 0.4)), "{:?}", voice.given());
+}
+
+#[test]
+fn silence_is_not_amplified() {
+    let voice = start(&[]);
+    let faint = voice.hear(&wav_at(ANNA, 1.2, 0.008));
+    assert_eq!((faint.status, faint.text().as_str()), (200, ""));
+    let line = voice.line_after("POST /hear ");
+    assert!(line.contains(", gain x1.0, score -, silence,"), "{line}");
+    assert!(voice.given().is_empty(), "silence was given to the engine");
+}
+
+#[test]
+fn a_voice_is_learned_from_a_sound_brought_to_one_level() {
+    let (voice, _) = start_learning("level");
+    assert_eq!(voice.hear(&wav_at(LEARNED, 8.0, 0.05)).header("x-voice").as_deref(), Some("learned"));
+    let given = voice.given();
+    assert_eq!(given.len(), 1, "{given:?}");
+    assert_eq!((given[0].question, given[0].samples), ("print", 128_000));
+    assert!(near(given[0].peak, 0.9), "{given:?}");
+    assert!(voice.line_after("POST /hear ").contains(", gain x7.5, "));
+}
+
+#[test]
+fn a_short_sound_reaches_the_speech_hearing_at_one_second_and_a_tenth() {
+    let voice = start(&[]);
+    voice.hear(&speech(ANNA));
+    voice.hear(&wav_at(ANNA, 1.2, 0.25));
+    let heard: Vec<(&str, usize)> = voice.given().iter().map(|g| (g.question, g.samples)).collect();
+    assert_eq!(heard, [("whose", 8_000), ("said", 17_600), ("whose", 19_200), ("said", 19_200)]);
+}
+
+fn eight_bits(seconds: f32) -> Vec<u8> {
+    let spec = hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 8, sample_format: hound::SampleFormat::Int };
+    let mut out = Cursor::new(Vec::new());
+    let mut w = hound::WavWriter::new(&mut out, spec).unwrap();
+    for i in 0..(seconds * 16_000.0) as usize {
+        w.write_sample((i % 100) as i8).unwrap();
+    }
+    w.finalize().unwrap();
+    out.into_inner()
+}
+
+/// The request's line, then `refused:` and its reason; the answer says the same reason.
+fn says_why(voice: &Running, body: &[u8], status: u16, answer_starts: &str, line: &str) {
+    let answer = voice.hear(body);
+    assert_eq!(answer.status, status, "{line}");
+    one_line(&answer.text());
+    assert!(answer.text().starts_with(answer_starts), "{}", answer.text());
+    let first = if status == 413 && line == "refused: too large" { "- - 413 " } else { "POST /hear " };
+    assert_eq!(voice.line_after(first), line);
+    assert!(line.bytes().all(|b| b.is_ascii_graphic() || b == b' '), "{line}");
+}
+
+#[test]
+fn each_refusal_prints_its_reason_and_no_byte_of_the_sound() {
+    let voice = start(&[]);
+    let plain = |s: &str| format!("16000 Hz, 1 channel(s), 16 bits, {s} s");
+    let mut cut = speech(ANNA);
+    cut.truncate(cut.len() - 100);
+    let damaged = {
+        let mut d = speech(ANNA);
+        d[0] = b'X';
+        d
+    };
+    let text = b"hello, I am not a sound".to_vec();
+    for (body, reason, found) in [
+        (wav_of(ANNA, 0.5, 8_000, 1), "not 16 kHz", Some("8000 Hz, 1 channel(s), 16 bits, 0.5 s".to_string())),
+        (wav_of(ANNA, 0.5, 16_000, 2), "not one channel", Some("16000 Hz, 2 channel(s), 16 bits, 0.5 s".to_string())),
+        (eight_bits(0.5), "not 16 bits", Some("16000 Hz, 1 channel(s), 8 bits, 0.5 s".to_string())),
+        (cut, "cut or damaged", Some(plain("0.5"))),
+        (damaged, "not a WAV", None),
+        (text, "not a WAV", None),
+        (Vec::new(), "empty body", None),
+    ] {
+        let mut line = format!("refused: {reason}; {} bytes", body.len());
+        if let Some(found) = found {
+            line.push_str(&format!("; {found}"));
+        }
+        says_why(&voice, &body, 400, &format!("Refused, {reason}: "), &line);
+    }
+    let mut big = speech(ANNA);
+    big.resize(server::MAX_BODY + 1, 0);
+    says_why(&voice, &big, 413, "Refused, too large: ", "refused: too large");
+    let short = start_with(Fake::new(), settings(&[], 2));
+    let too_long = wav_of(ANNA, 3.0, 16_000, 1);
+    let line = format!("refused: too long; {} bytes; {}", too_long.len(), plain("3.0"));
+    says_why(&short, &too_long, 413, "Refused, too long: ", &line);
+    let (learning, _) = start_learning("refusals");
+    for (body, reason, seconds) in [
+        (wav_of(LEARNED, 7.5, 16_000, 1), "too short to learn", "7.5"),
+        (wav_of(0.0, 9.0, 16_000, 1), "silent", "9.0"),
+        (long(NO_PRINT), "no voice print", "8.0"),
+    ] {
+        let line = format!("refused: {reason}; {} bytes; {}", body.len(), plain(seconds));
+        says_why(&learning, &body, 422, &format!("Not learned, {reason}: "), &line);
+    }
+    assert_eq!(voice.asked() + short.asked() + learning.asked(), 0);
+}
+
 // C-5.2
 
 #[test]
 fn started_for_some_names_only_their_voices_get_text() {
     let voice = start(&["anna"]);
-    assert_eq!(voice.hear(&speech(ANNA)).text(), "heard 8000 samples from anna");
+    assert_eq!(voice.hear(&speech(ANNA)).text(), "heard 17600 samples from anna");
     for other in [BOB, STRANGER] {
         let answer = voice.hear(&speech(other));
         assert_eq!(answer.status, 403);
@@ -244,7 +400,7 @@ fn started_for_some_names_only_their_voices_get_text() {
         assert!(!answer.text().contains("heard"));
     }
     let both = start(&["anna", "bob"]);
-    assert_eq!(both.hear(&speech(BOB)).text(), "heard 8000 samples from bob");
+    assert_eq!(both.hear(&speech(BOB)).text(), "heard 17600 samples from bob");
     assert_eq!(both.hear(&speech(STRANGER)).status, 403);
 }
 
@@ -255,7 +411,7 @@ fn started_for_no_name_any_voice_gets_text_and_its_name() {
     let voice = start(&[]);
     let stranger = voice.hear(&speech(STRANGER));
     assert_eq!(stranger.status, 200);
-    assert_eq!(stranger.text(), "heard 8000 samples from a stranger");
+    assert_eq!(stranger.text(), "heard 17600 samples from a stranger");
     assert_eq!(stranger.header("x-voice").as_deref(), Some("unknown"));
     let bob = voice.hear(&speech(BOB));
     assert_eq!((bob.status, bob.header("x-voice").as_deref()), (200, Some("bob")));
@@ -288,7 +444,7 @@ fn the_first_long_sound_is_learned_then_sounds_are_heard_as_usual() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "anna\t0 1 0\ncecile\t1 0 0\n");
     let after = voice.hear(&speech(LEARNED));
     assert_eq!(after.status, 200);
-    assert_eq!(after.text(), "heard 8000 samples from the voice learned");
+    assert_eq!(after.text(), "heard 17600 samples from the voice learned");
     assert_eq!(after.header("x-voice").as_deref(), Some("cecile"));
     assert_eq!(after.header("x-voice-score").as_deref(), Some("1.00"));
     assert!(voice.printed().last().unwrap().contains(", accepted,"));
@@ -401,6 +557,8 @@ fn nothing_heard_is_written_or_printed() {
     exchange(voice.address, b"NOT HTTP\r\n\r\n");
     assert_eq!(entries(&here), before, "a file appeared in {}", here.display());
     let printed = voice.printed();
+    let (refusals, printed): (Vec<String>, Vec<String>) = printed.into_iter().partition(|l| l.starts_with("refused: "));
+    assert_eq!(refusals, ["refused: not a WAV; 4 bytes", "refused: unreadable request"], "{printed:?}");
     let (numbers, requests): (Vec<&String>, Vec<&String>) = printed.iter().partition(|l| l.starts_with("sound "));
     assert_eq!(requests.len(), bodies.len() + 2, "{printed:?}");
     assert_eq!(numbers.len(), 4, "one line of numbers a sound read: {printed:?}");
@@ -445,19 +603,19 @@ fn each_sound_gets_a_line_of_numbers_and_nothing_said() {
     let voice = start(&["anna"]);
     let (answer, accepted) = voice.numbers_of(&speech(ANNA));
     holds_nothing_said(&accepted, &answer);
-    assert!(accepted.starts_with("sound 0.5 s, peak 0.25, mean 0.18, score 0.90, accepted, voice "), "{accepted}");
-    assert!(accepted.ends_with(" ms, 28 chars"), "{accepted}");
+    assert!(accepted.starts_with("sound 0.5 s, peak 0.25, mean 0.18, gain x3.6, score 0.90, accepted, voice "), "{accepted}");
+    assert!(accepted.ends_with(" ms, 29 chars"), "{accepted}");
     let (answer, refused) = voice.numbers_of(&speech(BOB));
     holds_nothing_said(&refused, &answer);
     assert!(refused.contains(", score 0.80, refused, ") && refused.ends_with(", speech 0 ms, 0 chars"), "{refused}");
     let (answer, silence) = voice.numbers_of(&wav_of(0.0, 1.0, 16_000, 1));
     holds_nothing_said(&silence, &answer);
-    assert_eq!(silence, "sound 1.0 s, peak 0.00, mean 0.00, score -, silence, voice 0 ms, speech 0 ms, 0 chars");
+    assert_eq!(silence, "sound 1.0 s, peak 0.00, mean 0.00, gain x1.0, score -, silence, voice 0 ms, speech 0 ms, 0 chars");
     let (_, no_print) = voice.numbers_of(&speech(NO_PRINT));
     assert!(no_print.contains(", score -, refused, "), "{no_print}");
     let open = start(&[]);
     let (_, none_taught) = open.numbers_of(&speech(LEARNED));
-    assert!(none_taught.contains(", score -, open, ") && none_taught.ends_with(", 41 chars"), "{none_taught}");
+    assert!(none_taught.contains(", score -, open, ") && none_taught.ends_with(", 42 chars"), "{none_taught}");
     let mut told = Fake::new();
     told.score = Some(0.734);
     let (_, told) = start_with(told, settings(&[], 60)).numbers_of(&speech(ANNA));

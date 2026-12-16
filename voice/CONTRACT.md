@@ -30,6 +30,7 @@ We want what the person said, as text, fast enough to feel like talking.
 - **C-4.1** Given a sound in one plain format (a WAV, 16 kHz, one channel, 16 bits), the program answers the text heard, as plain text and nothing else.
 - **C-4.2** With the text it says whose voice it heard, by the name it was taught, or that it knows none, and how sure it is.
 - **C-4.3** One sound is heard at a time: a second one given meanwhile is refused in one line.
+- **C-4.5** A quiet sound is heard as a loud one: before it is heard, a sound is brought to one level, so a microphone held far or set low gives the same text and the same voice as one held close. A sound refused says why in its printed line, in one plain word, never with a byte of it.
 - **C-4.4** A sound longer than the time set, or that is not in the plain format, is refused in one line; nothing is heard.
 
 ## 5. Whose voice

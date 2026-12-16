@@ -1,6 +1,6 @@
 # voice — a sound in, the text heard and whose voice it is out
 
-> written by Lorisse 2026-12-15 · reviewed by the owner: not yet
+> written by Lorisse 2026-12-15, the level and the refusal line 2026-12-16 · reviewed by the owner: not yet
 
 `lorisse-voice` is a small program on the person's own machine. It takes a sound over HTTP and answers the text heard, and whose voice it was. A page's hearing script calls it; a private network's own tool carries it to the person's devices, never this program.
 What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
@@ -19,12 +19,12 @@ voice/
 ├── src/options.rs   the start line and its defaults
 ├── src/server.rs    binds, one thread a connection; the routes, one sound at a time, the voice check
 ├── src/http.rs      reads one request, writes one answer, closes
-├── src/wav.rs       the WAV read and checked; silence told
+├── src/wav.rs       the WAV read and checked, a refusal's reason; silence told; one level; the padding for speech
 ├── src/voices.rs    the voices' file: read, written, the closest voice
 ├── src/engine.rs    the seam: two questions, "what was said" and "whose voice"
 ├── src/real.rs      today's engines (feature `engines`)
 ├── src/mic.rs       the microphone, for `teach` only (feature `engines`)
-├── src/fake.rs      the fake engine of the tests
+├── src/fake.rs      the fake engine of the tests; it keeps the peak and length of each sound it is given
 └── tests/voice.rs   the service started on a free port with the fake, spoken to in HTTP
 ```
 
@@ -48,9 +48,9 @@ Each also takes `--voice-model <file>` and `--voices <file>`, when they are not 
 | the same, nothing said | 200, an empty text, `X-Voice: unknown` |
 | the same, with `--only`, another voice | 403, one line that says the voice is another's, no text |
 | the same, while another sound is heard | 409, one line: wait |
-| not a WAV in the plain format | 400, one line, nothing heard |
-| longer than `--seconds`, or a body over 4 MiB | 413, one line, nothing heard |
-| a request it cannot read | 400, one line |
+| not a WAV in the plain format | 400, one line that starts with its reason (`Refused, not 16 kHz: ...`), nothing heard |
+| longer than `--seconds`, or a body over 4 MiB | 413, one line that starts with its reason, nothing heard |
+| a request it cannot read | 400, one line that starts with its reason |
 | the speech model failing on a sound | 500, one line |
 | `GET /ready` | 200 `ready` |
 | anything else | 404 |
@@ -60,10 +60,14 @@ Started with `--teach-next`, until a voice is learned, `POST /hear` answers inst
 | Request | Answer |
 |---|---|
 | a sound of 8 seconds or more, with speech in it | 200, `Voice learned; the next sound is heard as usual.`, `X-Voice: learned`; no text heard |
-| a sound shorter, or silent, or no print drawn from it | 422, one line that says 8 seconds are needed; the next sound is still the one to learn |
+| a sound shorter, or silent, or no print drawn from it | 422, one line that starts with its reason (`Not learned, too short to learn: ...`); the next sound is still the one to learn |
 | the voices' file cannot be written | 500, one line; the next sound is still the one to learn |
 
 No route, field or header asks for a learning: only the start line does.
+
+## One level, and a short sound
+- **One level**: a sound read and not silent is brought to one level before either hearing, so a tablet held far or set low is heard as one held close: every sample is multiplied by one gain that takes the sound's peak to 0.9 of full scale, raised 20 times at most. Silence is told on the sound as it came, and is never raised. A voice learned (`--teach-next`, `teach`) is learned from the sound at that level too, and `hear` does the same. The line of numbers keeps the sound's own peak and mean, and says the gain.
+- **A short sound**: a sound under 1.1 seconds gets silence at its end up to 1.1 seconds, for the speech hearing only; the voice hearing gets it at its own length. A sound under 0.3 seconds is silence and is heard by neither. The speech model is said to give no text under a second; the code of today's speech model (whisper.cpp, in `whisper-rs-sys` 0.15.0) refuses only under 100 ms, so the padding is a safety, not a proven need.
 
 ## Teach a voice through a device
 1. Start `serve` with `--teach-next <name>` (and `--only <name>` as usual, if wanted).
@@ -107,10 +111,17 @@ The choices of this build, for whoever works on the code; another can be made wi
 - Whose voice is asked first; with `--only`, a voice refused is never turned into text. A voice print that cannot be drawn (a sound too short for it) counts as `unknown`, score 0.
 - One sound at a time for the whole program. A request has 30 seconds to arrive whole; a head over 16 KiB is refused.
 - Every answer: `Connection: close`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.
-- The printed lines: the two at the start (three with `--teach-next`), then `<method> <path> <code> <n> ms` a request (`- -` for one it could not read); never a sound, a text or a name. `hear` prints its text: it is a try by hand, not the service.
-- The line of numbers: after the line of a `POST /hear` whose sound was read and not told to wait, one more line:
+- One level: the peak brought to 0.9 of full scale, the gain at most 20 (a sound at a peak of 0.045 or less reaches 0.9 x 20 x its peak, not 0.9); a gain under 1 for a sound louder than 0.9. The padding for the speech hearing: up to 1.1 seconds (17,600 samples).
+- The printed lines: the two at the start (three with `--teach-next`), then `<method> <path> <code> <n> ms` a request (`- -` for one it could not read); never a sound, a text or a name. `hear` prints its text, and the gain: it is a try by hand, not the service.
+- The line of a refusal: after the line of a request answered 400, 413 or 422, one more line, `refused:` and one reason, then the bytes received, then, when the WAV's header could be read, the format found and its seconds:
   ```text
-  sound 4.2 s, peak 0.31, mean 0.04, score 0.71, accepted, voice 38 ms, speech 912 ms, 64 chars
+  POST /hear 400 0 ms
+  refused: not 16 kHz; 76844 bytes; 48000 Hz, 1 channel(s), 16 bits, 0.8 s
   ```
-  The seconds; the peak and the mean (the root of the mean square), each a part of full scale; the closest voice's score, `-` when none is taught or no print could be drawn; `accepted` or `refused` (with `--only`), `open` (without), `silence`, or `learned` / `not-learned` while a voice is to learn; the milliseconds of the voice hearing and of the speech hearing (0 when not run); the count of characters of the text. A quiet microphone shows a low peak and mean, a voice not known a low score, a slow model a long speech time.
+  The reasons, a closed list: `empty body`, `not a WAV`, `not 16 kHz`, `not one channel`, `not 16 bits` (also a WAV of decimal numbers), `cut or damaged`, `too long` (413), `too large` (413, a body over 4 MiB or a head over 16 KiB: neither the bytes nor the format, the body is not read), `unreadable request` (400, a request that is not HTTP as read here: no bytes, no format), and while a voice is to learn (422) `too short to learn`, `silent`, `no voice print`. The answer's own line starts with the same reason: `Refused, not 16 kHz: ...`, `Not learned, silent: ...`. Never a byte of the sound.
+- The line of numbers: after the line of a `POST /hear` whose sound was read and not told to wait (and after its `refused:` line, for a 422), one more line:
+  ```text
+  sound 4.2 s, peak 0.03, mean 0.01, gain x20.0, score 0.71, accepted, voice 38 ms, speech 912 ms, 64 chars
+  ```
+  The seconds; the peak and the mean (the root of the mean square) of the sound as it came, each a part of full scale; the gain it was brought to one level with, one decimal (`x1.0` for silence); the closest voice's score, `-` when none is taught or no print could be drawn; `accepted` or `refused` (with `--only`), `open` (without), `silence`, or `learned` / `not-learned` while a voice is to learn; the milliseconds of the voice hearing and of the speech hearing (0 when not run); the count of characters of the text. A quiet microphone shows a low peak and mean, a voice not known a low score, a slow model a long speech time.
 - Built without the feature `engines`, the program checks the models are there, then says it cannot hear and stops.

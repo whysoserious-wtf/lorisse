@@ -1,9 +1,8 @@
-//! A fake engine for the tests: no model, no graphics card. It reads the sound's first sample.
-//!
-//! 0.1 (3277 as 16 bits): anna, 0.90 · 0.2: bob, 0.80 · 0.3: a stranger, anna at 0.20 ·
-//! 0.4: anna, nothing said · 0.5: anna, waits for `go` before it answers ·
-//! 0.6: the voice of the prints learned, none before · 0.7: no print can be drawn · else: anna.
-//! The text is `heard <n> samples` (`<who>` named in it), so a test sees it came through.
+//! A fake engine for the tests: no model, no graphics card. It reads the sound's first sample,
+//! against a tone of `TONE` for the rest, so a sound brought to another level keeps its marker.
+//! 0.1: anna, 0.90 · 0.2: bob, 0.80 · 0.3: a stranger, anna at 0.20 · 0.4: anna, nothing said ·
+//! 0.5: anna, waits for `go` · 0.6: the voice of the prints learned · 0.7: no print · else: anna.
+//! The text is `heard <n> samples` (`<who>` named in it); `given` keeps the peak and length of each sound.
 
 use crate::engine::Engine;
 use crate::voices::{self, Voices};
@@ -13,8 +12,20 @@ use std::sync::{Arc, Mutex};
 
 /// The print the fake "draws" from any sound it can draw one from.
 pub const PRINT: [f32; 3] = [1.0, 0.0, 0.0];
+/// The peak of the tone a test's sound carries after its marker.
+pub const TONE: f32 = 0.25;
+
+/// One sound given to a question: which question, the sound's peak, its length in samples.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Given {
+    pub question: &'static str,
+    pub peak: f32,
+    pub samples: usize,
+}
 
 pub struct Fake {
+    /// Every sound given to a question, in order.
+    pub given: Arc<Mutex<Vec<Given>>>,
     /// How many times a question was asked.
     pub asked: Arc<AtomicUsize>,
     /// For the slow sound: told when it starts, then waits for a word on `go`.
@@ -28,7 +39,19 @@ pub struct Fake {
 
 impl Fake {
     pub fn new() -> Fake {
-        Fake { asked: Arc::new(AtomicUsize::new(0)), started: None, go: None, score: None, learned: Arc::default() }
+        Fake {
+            given: Arc::default(),
+            asked: Arc::new(AtomicUsize::new(0)),
+            started: None,
+            go: None,
+            score: None,
+            learned: Arc::default(),
+        }
+    }
+
+    fn keep(&self, question: &'static str, sound: &[f32]) {
+        let peak = sound.iter().fold(0f32, |m, s| m.max(s.abs()));
+        self.given.lock().unwrap().push(Given { question, peak, samples: sound.len() });
     }
 }
 
@@ -40,11 +63,15 @@ impl Default for Fake {
 
 /// The marker a test puts first in its sound.
 pub fn marker(sound: &[f32]) -> u8 {
-    sound.first().map_or(0, |s| (s * 10.0).round() as u8)
+    let Some(first) = sound.first() else { return 0 };
+    let rest = sound[1..].iter().fold(0f32, |m, s| m.max(s.abs()));
+    let scale = if rest > 0.0 { TONE / rest } else { 1.0 };
+    (first * scale * 10.0).round() as u8
 }
 
 impl Engine for Fake {
     fn said(&mut self, sound: &[f32]) -> Result<String, String> {
+        self.keep("said", sound);
         self.asked.fetch_add(1, Ordering::SeqCst);
         match marker(sound) {
             4 => Ok(String::new()),
@@ -65,6 +92,7 @@ impl Engine for Fake {
     }
 
     fn whose(&mut self, sound: &[f32]) -> Result<Option<(String, f32)>, String> {
+        self.keep("whose", sound);
         self.asked.fetch_add(1, Ordering::SeqCst);
         let found = match marker(sound) {
             2 => Some(("bob".to_string(), 0.8)),
@@ -77,6 +105,7 @@ impl Engine for Fake {
     }
 
     fn print(&mut self, sound: &[f32]) -> Result<Vec<f32>, String> {
+        self.keep("print", sound);
         match marker(sound) {
             7 => Err("no print can be drawn".into()),
             _ => Ok(PRINT.to_vec()),
