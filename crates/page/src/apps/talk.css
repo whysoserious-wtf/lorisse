@@ -1,0 +1,34 @@
+#lorisse-talk { --lt-bg: #fafaf7; --lt-fg: #1d1d1b; --lt-muted: #6b6a64; --lt-mine: #ebe9e2; --lt-line: #d7d5cd; --lt-failed: #9e2f1f; }
+@media (prefers-color-scheme: dark) {
+  #lorisse-talk { --lt-bg: #161615; --lt-fg: #ecebe6; --lt-muted: #9b9990; --lt-mine: #2a2a27; --lt-line: #3b3a36; --lt-failed: #e28672; }
+}
+#lorisse-talk, #lorisse-talk * { box-sizing: border-box; }
+#lorisse-talk {
+  background: var(--lt-bg); color: var(--lt-fg);
+  font: 19px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  max-width: 46rem; margin: 1rem auto 0; border-top: 1px solid var(--lt-line);
+}
+#lorisse-talk .lt-head { display: flex; justify-content: flex-end; padding: .5rem 1rem 0; }
+#lorisse-talk .lt-log { max-height: 50vh; overflow-y: auto; padding: 1rem; }
+#lorisse-talk .lt-log:empty { display: none; }
+#lorisse-talk .said { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 1rem; padding: .6rem .8rem; border-radius: .6rem; }
+#lorisse-talk .mine { background: var(--lt-mine); margin-left: 12%; }
+#lorisse-talk .failed { color: var(--lt-failed); }
+#lorisse-talk .lt-waiting { color: var(--lt-muted); font-style: italic; padding: 0 1rem .5rem; margin: 0; }
+#lorisse-talk .lt-voice-line { padding: 0 1rem .5rem; margin: 0; color: var(--lt-muted); }
+#lorisse-talk .lt-voice-line.failed { color: var(--lt-failed); }
+#lorisse-talk footer { display: flex; gap: .5rem; align-items: flex-end; padding: .7rem 1rem; }
+#lorisse-talk textarea {
+  flex: 1; font: inherit; color: inherit; background: transparent; resize: none;
+  border: 1px solid var(--lt-line); border-radius: .6rem; padding: .5rem .7rem; min-height: 3rem; max-height: 40vh;
+}
+#lorisse-talk button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--lt-line); border-radius: .6rem; padding: .45rem .9rem; }
+#lorisse-talk button:disabled, #lorisse-talk textarea:disabled { opacity: .5; }
+#lorisse-talk footer.voice { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "mic field send"; align-items: end; }
+#lorisse-talk footer.voice textarea { grid-area: field; align-self: stretch; }
+#lorisse-talk footer.voice .lt-send { grid-area: send; }
+#lorisse-talk .lt-mic { grid-area: mic; min-width: 72px; min-height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+#lorisse-talk .lt-mic.recording { background: var(--lt-failed); border-color: var(--lt-failed); color: var(--lt-bg); }
+@media (max-width: 600px) {
+  #lorisse-talk footer.voice { grid-template-columns: 1fr auto; grid-template-areas: "field mic" "field send"; }
+}

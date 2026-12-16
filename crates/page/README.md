@@ -25,8 +25,9 @@ page/
 ├── src/random.rs       the token and the identifiers
 ├── src/page.html       the page: its style and its code inside it
 ├── src/voice.css, voice_line.html, voice_button.html, voice.js   the voice, put in the page only with --hear
+├── src/apps/           --apps: a folder of apps and a home; its own three pages
 ├── src/test_script.rs  page-test-script: echoes, sleeps, fails or hears, for the tests
-└── tests/page.rs       the program started on a free port, spoken to in HTTP
+└── tests/page.rs, tests/apps.rs   the program started on a free port, spoken to in HTTP
 ```
 
 ## The flow
@@ -51,9 +52,13 @@ browser ◀── text/plain: the answer or the text heard, or one line ◀─�
 
 ```text
 lorisse-page --ask <path> [--listen <address:port>] [--title <text>] [--seconds <n>] [--origin <scheme://host[:port]>]... [--hear <path>] [--hear-seconds <n>]
+lorisse-page --apps <folder> [--listen <address:port>] [--title <text>] [--seconds <n>] [--origin <scheme://host[:port]>]... [--hear-seconds <n>]
 lorisse-page --listen 127.0.0.1:8787 --ask /home/me/runners/cave-page/ask.sh --title "La cave"
 cargo test -p lorisse-page
 ```
+
+## A folder of apps
+`--apps <folder>`, never with `--ask`, serves every app of the folder under its name and a home at `/`; `--title` is the home's, and `--seconds`, `--hear-seconds`, `--listen`, `--origin` hold for every app. An app is a folder with `app.yaml`, `view/` and `data/`; a view adds `<script src="/_lorisse/talk.js"></script>` to get the line and the button. The map is `src/apps/README.md`, its promises `src/apps/CONTRACT.md`.
 
 It listens on the machine only; a private network's own tool (for one, `tailscale serve`) carries it to the person's devices. Behind such a proxy, name the address the person opens with `--origin`, once for each (compared without a trailing slash, capitals ignored); the proxy's `Host` is then not compared, and a page reached under another name gets no token. The microphone needs the page over HTTPS, which the proxy brings:
 
@@ -63,7 +68,8 @@ lorisse-page --listen 127.0.0.1:8787 --ask /home/me/runners/cave-page/ask.sh --t
 
 ## Chosen, not promised
 The choices of this build, for whoever works on the code. The contract does not promise them: another choice can be made later without the contract changing.
-- `--listen`: `127.0.0.1:8787`; `--title`: `Lorisse`; `--seconds`: 120; `--hear-seconds`: 30; both from 1 to 86400; `--origin`, `--hear`: none.
+- `--listen`: `127.0.0.1:8787`; `--title`: `Lorisse`; `--seconds`: 120; `--hear-seconds`: 30; both from 1 to 86400; `--origin`, `--hear`: none. `--ask` and `--apps` together, or `--hear` with `--apps`: the program does not start.
+- With `--apps`, the routes, the policy and the printed lines are the folder's own: `src/apps/README.md`, Chosen, not promised.
 - With `--origin`, `GET /` reads `X-Forwarded-Host` when there is one, else `Host`; it is answered when that is the address bound exactly, or its host (port left aside) is one of the origins' hosts.
 - Randomness: on Linux, `/dev/urandom`; on Windows and macOS, or when `/dev/urandom` cannot be read, the standard library's randomly keyed hasher (`RandomState`) over a counter and the time.
 - The token: 256 bits in hexadecimal, in the page's `<meta name="page-token">`; identifiers: version 4 UUIDs, kept in memory while the program runs.

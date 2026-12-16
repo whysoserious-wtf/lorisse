@@ -1,9 +1,10 @@
-//! The start line: `--ask` required, the rest with their defaults.
+//! The start line: `--ask` or `--apps`, one of the two; the rest with their defaults.
 
 use std::path::PathBuf;
 
-pub const USAGE: &str = "usage: lorisse-page --ask <path> [--listen <address:port>] [--title <text>] \
-     [--seconds <n>] [--origin <scheme://host[:port]>]... [--hear <path>] [--hear-seconds <n>]";
+pub const USAGE: &str = "usage: lorisse-page (--ask <path> [--hear <path>] | --apps <folder>) \
+     [--listen <address:port>] [--title <text>] [--seconds <n>] [--origin <scheme://host[:port]>]... \
+     [--hear-seconds <n>]";
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8787";
 pub const DEFAULT_TITLE: &str = "Lorisse";
 pub const DEFAULT_SECONDS: u64 = 120;
@@ -11,8 +12,16 @@ pub const DEFAULT_HEAR_SECONDS: u64 = 30;
 const MOST_SECONDS: u64 = 24 * 60 * 60;
 
 #[derive(Debug)]
+pub enum Serve {
+    /// `--ask`: one page in front of one script.
+    One(PathBuf),
+    /// `--apps`: every app of a folder, and a home that lists them.
+    Apps(PathBuf),
+}
+
+#[derive(Debug)]
 pub struct Options {
-    pub ask: PathBuf,
+    pub serve: Serve,
     pub listen: String,
     pub title: String,
     pub seconds: u64,
@@ -49,6 +58,7 @@ fn checked_origin(given: &str) -> Result<String, String> {
 /// Reads the start line; an error is the one line to print before stopping.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
     let mut ask = None;
+    let mut apps = None;
     let mut listen = DEFAULT_LISTEN.to_string();
     let mut title = DEFAULT_TITLE.to_string();
     let mut seconds = DEFAULT_SECONDS;
@@ -59,6 +69,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--ask" => ask = Some(PathBuf::from(value(&mut args, &arg)?)),
+            "--apps" => apps = Some(PathBuf::from(value(&mut args, &arg)?)),
             "--listen" => listen = value(&mut args, &arg)?,
             "--title" => title = value(&mut args, &arg)?,
             "--seconds" => seconds = whole_seconds(&value(&mut args, &arg)?, &arg)?,
@@ -68,16 +79,33 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             other => return Err(format!("lorisse-page: unknown option {other}. {USAGE}")),
         }
     }
-    let ask = ask.ok_or_else(|| format!("lorisse-page: --ask is required. {USAGE}"))?;
-    if !ask.is_file() {
-        return Err(format!("lorisse-page: the script is not a file: {}", ask.display()));
-    }
+    let serve = match (ask, apps) {
+        (Some(_), Some(_)) => {
+            return Err(format!("lorisse-page: --ask and --apps cannot go together: choose one. {USAGE}"))
+        }
+        (None, None) => return Err(format!("lorisse-page: --ask or --apps is required. {USAGE}")),
+        (Some(ask), None) => {
+            if !ask.is_file() {
+                return Err(format!("lorisse-page: the script is not a file: {}", ask.display()));
+            }
+            Serve::One(ask)
+        }
+        (None, Some(apps)) => {
+            if !apps.is_dir() {
+                return Err(format!("lorisse-page: the folder of apps is not a folder: {}", apps.display()));
+            }
+            if hear.is_some() {
+                return Err("lorisse-page: --hear goes with --ask; with --apps, each app names its own".to_string());
+            }
+            Serve::Apps(apps)
+        }
+    };
     if let Some(hear) = &hear {
         if !hear.is_file() {
             return Err(format!("lorisse-page: the hearing script is not a file: {}", hear.display()));
         }
     }
-    Ok(Options { ask, listen, title, seconds, origins, hear, hear_seconds })
+    Ok(Options { serve, listen, title, seconds, origins, hear, hear_seconds })
 }
 
 fn whole_seconds(given: &str, name: &str) -> Result<u64, String> {
@@ -160,6 +188,18 @@ mod tests {
     fn a_missing_script_is_named() {
         let error = parse(line(&["--ask", "/no/such/script"])).unwrap_err();
         assert!(error.contains("/no/such/script"), "{error}");
+    }
+
+    #[test]
+    fn a_folder_of_apps_is_taken_alone_and_never_with_a_script() {
+        let file = a_file();
+        let folder = std::env::temp_dir().display().to_string();
+        let options = parse(line(&["--apps", &folder, "--title", "Home"])).unwrap();
+        assert!(matches!(options.serve, Serve::Apps(ref f) if f == std::path::Path::new(&folder)));
+        let both = parse(line(&["--ask", &file, "--apps", &folder])).unwrap_err();
+        assert!(both.contains("choose"), "{both}");
+        assert!(parse(line(&["--apps", &file])).unwrap_err().contains(&file));
+        assert!(parse(line(&["--apps", &folder, "--hear", &file])).is_err());
     }
 
     #[test]

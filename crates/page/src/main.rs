@@ -1,6 +1,9 @@
 //! `lorisse-page`: serves one page on the machine; each sentence written there
 //! goes to one script, on its input, and the script's output comes back as text.
+//! Started with a folder of apps instead, it serves each app and a home.
 
+#[path = "apps/mod.rs"]
+mod apps;
 mod ask;
 mod http;
 mod options;
