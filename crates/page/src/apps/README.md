@@ -2,7 +2,7 @@
 
 > written by Lorisse 2026-12-16 · reviewed by the owner: not yet
 
-The part of `lorisse-page` started by `--apps <folder>` in place of `--ask`. It reads each app's declaration once, serves each app's view and data as files under the app's name, a home at the root, and the script a view includes to get the line, the conversation and the voice; a sentence and a sound go to that app's own scripts, as the page's own do.
+The part of `lorisse-page` started by `--apps <folder>` in place of `--ask`. It reads each app's declaration once, serves each app's view and data as files under the app's name, a home at the root (the plain list, or one app named by `--home`), the list of the apps for a view to draw, and the script a view includes to get the line, the conversation and the voice; a sentence and a sound go to that app's own scripts, as the page's own do.
 What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
 
 ## The words
@@ -12,6 +12,8 @@ What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
 - **the data**: the app's `data/` folder, served to read, never written.
 - **the talk script**: `/_lorisse/talk.js`, the one line a view adds to get the line and the button.
 - **the view's token**: one per app, given only to a request from that app's own view.
+- **the home app**: the app named by `--home`; the root sends the browser to its view.
+- **the part to talk in**: what the talk script builds, fixed at the bottom of the view.
 
 ## The folder layout
 ```text
@@ -19,7 +21,7 @@ src/apps/
 ├── mod.rs           the three modules below
 ├── declaration.rs   reads the folder and each app.yaml, once; an app served or left out, with why
 ├── files.rs         a request's path to a file inside view/ or data/, or none; the content types
-├── site.rs          the routes: the home, the views, the data, the talk script, each app's turns
+├── site.rs          the routes: the home, the list of apps, the views, the data, the talk script, each app's turns
 ├── talk.js, talk.css   the talk script and its style, made from the page's own code
 └── (tests)          crates/page/tests/apps.rs: a folder of apps built in a temporary place
 ```
@@ -33,11 +35,11 @@ An app's folder:
 
 ## The flow
 ```text
-browser ─▶ site::route ─▶ home | talk.js | files::resolve ─▶ a file of view/ or data/
+browser ─▶ site::route ─▶ home (list, or redirect to the home app) | apps.json | talk.js | files::resolve ─▶ a file of view/ or data/
 view's talk.js ─▶ /<app>/_talk (its Referer) ─▶ token ─▶ /<app>/new, /ask, /hear ─▶ the page's turns ─▶ the app's script
 ```
-1. **declaration::load**: at the start, every subfolder with `app.yaml`, in the order of names; one printed line an app served, one an app left out with its reason.
-2. **site::route**: `GET /` the home; `GET /_lorisse/talk.js` and `talk.css`; `GET /<app>/_talk`; `POST /<app>/new`, `/<app>/ask`, `/<app>/hear`; `GET /<app>/data/<path>` the data; `GET /<app>/<path>` the view. Anything else: 404.
+1. **declaration::load**: at the start, every subfolder with `app.yaml`, in the order of names; one printed line an app served, one an app left out with its reason. With `--home`, **site::check_home** then stops the program, before it listens, when the name is not an app served.
+2. **site::route**: `GET /` the home (the list, or a redirect to `/<home>/`); `GET /_lorisse/apps.json`; `GET /_lorisse/talk.js` and `talk.css`; `GET /<app>/_talk`; `POST /<app>/new`, `/<app>/ask`, `/<app>/hear`; `GET /<app>/data/<path>` the data; `GET /<app>/<path>` the view. Anything else: 404.
 3. **files::resolve**: each segment decoded; an empty one, `.`, `..`, a `\`, a `:` or a control character refuses the path; the path resolved, links followed, must stay inside the folder; a folder gives its `index.html`.
 4. **from the view**: `_talk` and every POST need a `Referer` whose origin passes as an `Origin` would, and whose path is inside `/<app>/`; then the POSTs check the app's own token and origin, as the page does.
 
@@ -46,9 +48,12 @@ view's talk.js ─▶ /<app>/_talk (its Referer) ─▶ token ─▶ /<app>/new,
 - **a view**: `<script src="/_lorisse/talk.js"></script>`, once, anywhere in its page.
 - **the talk script**: `GET /<app>/_talk` gives `{"token":"…","line":true|false,"button":true|false}`; then `POST /<app>/new`, `POST /<app>/ask` (as the page's `/say`), `POST /<app>/hear`, each with `X-Page-Token`.
 - **the scripts**: as the page's (`crates/page/README.md`, The API).
+- **the start line**: `--home <app>`, with `--apps` only: the root then answers a redirect to `/<app>/`, which keeps the view's relative paths right; the app stays served under its name. A name that is not an app served, or `--home` without `--apps`: the program does not start, one line on its error output.
+- **the list of apps**: `GET /_lorisse/apps.json` gives `[{"name":"…","title":"…"}, …]`, one an app served, in the order of the names; nothing else of a declaration.
+- **the part to talk in**: fixed at the bottom of the view, centred. By default it shows the person's last sentence on one line and the last answer, a few lines with a fade; the control "toute la conversation" opens the whole conversation above, scrolling inside the part, and folds it again. An answer writes itself with a thin cursor; a touch on it shows it whole at once, and so does a system set to less motion. The line, the button, the guess and the lines of a refusal or a failure: as before. Nothing is kept in the browser.
 
 ```text
-lorisse-page --apps /home/me/apps --listen 127.0.0.1:8787 --title "Mes apps"
+lorisse-page --apps /home/me/apps --home accueil --listen 127.0.0.1:8787 --title "Mes apps"
 cargo test -p lorisse-page
 ```
 
@@ -70,6 +75,9 @@ The choices of this build, for whoever works on the code. The contract does not 
 - Content types: html, css, js, json, svg, png, jpg, webp, woff2, txt; anything else `application/octet-stream`. `/<app>/data/` hides a `view/data/` folder.
 - Every answer shown (home, talk script, view, data): `Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`, and `Referrer-Policy: same-origin`; with the page's headers of every answer.
 - With `--origin`, every GET answers only under an allowed host or the address bound, as the page does.
-- The talk script takes its app from the first segment of the page's path, sends `referrerPolicy: "same-origin"`, adds `talk.css` itself, and builds a `<section id="lorisse-talk">` at the end of `<body>`: New conversation, the conversation, the waiting line, the voice line, the field, Send, the 72 px button.
+- The talk script takes its app from the first segment of the page's path, sends `referrerPolicy: "same-origin"`, adds `talk.css` itself, and builds a `<section id="lorisse-talk">` at the end of `<body>`: "toute la conversation" and New conversation, the conversation (folded), the last sentence and answer, the waiting line, the voice line, the field, Send, the 72 px button.
+- The home: `302 Found` with `Location: /<app>/`. A `--home` naming an app left out says its reason in the line. `apps.json`: `application/json`, under the policy and the headers of every answer, `<`, `>` and `&` of a title written as `\u` escapes.
+- The part to talk in: `position: fixed` at the bottom, at most 820 px wide, centred, at most 90 % of the screen's height; the whole conversation at most 50 % of it; the last answer at most 4 lines (6em), the fade a mask at its bottom, its top, or both, as there is more; the last sentence cut by `text-overflow: ellipsis`. The script adds the part's height to the body's own bottom padding, kept up to date as the part changes size.
+- The writing: 2 letters every 24 ms, counted as characters, not bytes, into the last answer and its line in the conversation together; the last answer follows the end while it writes; a touch on either shows the whole and goes back to its start. `prefers-reduced-motion: reduce`, read when the answer comes: whole at once, and the cursor stops blinking. The label "toute la conversation" is in French, the owner's word; the other labels are as before.
 - `--hear` with `--apps` is refused: each app names its own.
 - The guess while recording, as the page's: the sound so far posted to `/<app>/hear` once the last guess has answered and 1.5 seconds have passed since it left, none before 1 second of sound; shown after the field's text in `.lt-guess`, the field read-only meanwhile.

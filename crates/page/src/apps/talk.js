@@ -56,11 +56,21 @@ function build(talk) {
   const root = made("section");
   root.id = "lorisse-talk";
   const head = made("div", "lt-head");
+  const allButton = made("button", "lt-all", "toute la conversation");
+  allButton.type = "button";
+  allButton.setAttribute("aria-expanded", "false");
+  allButton.hidden = true;
   const newButton = made("button", "lt-new", "New conversation");
   newButton.type = "button";
-  head.appendChild(newButton);
+  head.append(allButton, newButton);
   const log = made("div", "lt-log");
-  log.setAttribute("aria-live", "polite");
+  log.hidden = true;
+  const last = made("div", "lt-last");
+  last.hidden = true;
+  const lastMine = made("p", "lt-last-mine");
+  const lastAnswer = made("p", "lt-last-answer");
+  lastAnswer.setAttribute("aria-live", "polite");
+  last.append(lastMine, lastAnswer);
   const waiting = made("p", "lt-waiting", "The agent is answering…");
   waiting.hidden = true;
   const footer = made("footer", talk.button ? "voice" : "");
@@ -70,7 +80,7 @@ function build(talk) {
   field.placeholder = "Write here";
   const sendButton = made("button", "lt-send", "Send");
   sendButton.type = "button";
-  root.append(head, log, waiting);
+  root.append(head, log, last, waiting);
   let voiceLine = null;
   let mic = null;
   if (talk.button) {
@@ -88,6 +98,84 @@ function build(talk) {
   let conversation = null;
   let first = true;
   let running = false;
+  let open = false;
+  let anything = false;
+  let writing = null;
+  const WRITE_LETTERS = 2;
+  const WRITE_EVERY_MILLISECONDS = 24;
+  const lessMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+
+  // Room at the bottom of the page, so the view's last lines scroll above the part.
+  const ownRoom = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+  function room() {
+    document.body.style.paddingBottom = ownRoom + root.offsetHeight + "px";
+  }
+  if (typeof ResizeObserver === "function") new ResizeObserver(room).observe(root);
+  window.addEventListener("resize", room);
+  room();
+
+  // The fade says there is more of the last answer above or below what is shown.
+  function fitLast() {
+    const above = lastAnswer.scrollTop > 1;
+    const below = lastAnswer.scrollTop + lastAnswer.clientHeight < lastAnswer.scrollHeight - 1;
+    lastAnswer.classList.toggle("lt-above", above);
+    lastAnswer.classList.toggle("lt-below", below);
+  }
+
+  // The last sentence on one line and the last answer, or the whole conversation.
+  function setOpen(on) {
+    open = on;
+    log.hidden = !on;
+    last.hidden = on || !anything;
+    allButton.setAttribute("aria-expanded", on ? "true" : "false");
+    allButton.classList.toggle("open", on);
+    if (on) log.scrollTop = log.scrollHeight;
+    else fitLast();
+  }
+
+  // An answer writes itself as text, a few letters at a time, into each place
+  // it shows, a thin cursor after it; with less motion asked, whole at once.
+  function write(text, places) {
+    finishWriting(false);
+    const letters = Array.from(text);
+    if ((lessMotion !== null && lessMotion.matches) || letters.length === 0) {
+      for (const place of places) place.textContent = text;
+      lastAnswer.scrollTop = 0;
+      fitLast();
+      return;
+    }
+    const nodes = places.map((place) => {
+      const node = document.createTextNode("");
+      const cursor = made("span", "lt-cursor");
+      cursor.setAttribute("aria-hidden", "true");
+      place.replaceChildren(node, cursor);
+      return node;
+    });
+    lastAnswer.setAttribute("aria-busy", "true");
+    let shown = 0;
+    let part = "";
+    const step = () => {
+      part += letters.slice(shown, shown + WRITE_LETTERS).join("");
+      shown += WRITE_LETTERS;
+      for (const node of nodes) node.data = part;
+      lastAnswer.scrollTop = lastAnswer.scrollHeight;
+      if (open) log.scrollTop = log.scrollHeight;
+      fitLast();
+      if (shown >= letters.length) finishWriting(false);
+    };
+    writing = { text, places, timer: setInterval(step, WRITE_EVERY_MILLISECONDS) };
+  }
+
+  // The answer being written, put whole; touched, it is shown from its start.
+  function finishWriting(touched) {
+    if (writing === null) return;
+    clearInterval(writing.timer);
+    for (const place of writing.places) place.textContent = writing.text;
+    writing = null;
+    lastAnswer.removeAttribute("aria-busy");
+    if (touched) lastAnswer.scrollTop = 0;
+    fitLast();
+  }
 
   // Every line of the conversation is put in as text, never as HTML.
   function show(kind, text) {
@@ -95,6 +183,19 @@ function build(talk) {
     line.textContent = text;
     log.appendChild(line);
     log.scrollTop = log.scrollHeight;
+    anything = true;
+    allButton.hidden = false;
+    if (kind === "mine") {
+      finishWriting(false);
+      lastMine.textContent = text;
+      lastAnswer.replaceChildren();
+      lastAnswer.className = "lt-last-answer";
+    } else {
+      lastAnswer.className = "lt-last-answer " + kind;
+      if (kind === "answer") write(text, [line, lastAnswer]);
+      else lastAnswer.textContent = text;
+    }
+    setOpen(open);
   }
 
   function setRunning(on) {
@@ -161,9 +262,19 @@ function build(talk) {
     if (running) return;
     conversation = null;
     first = true;
+    finishWriting(false);
     log.replaceChildren();
+    lastMine.replaceChildren();
+    lastAnswer.replaceChildren();
+    anything = false;
+    allButton.hidden = true;
+    setOpen(false);
     field.focus();
   });
+  allButton.addEventListener("click", () => setOpen(!open));
+  lastAnswer.addEventListener("click", () => finishWriting(true));
+  lastAnswer.addEventListener("scroll", fitLast);
+  log.addEventListener("click", () => finishWriting(true));
   if (mic !== null) voice(mic, voiceLine, field, post);
 }
 

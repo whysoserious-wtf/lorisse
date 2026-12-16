@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-pub const USAGE: &str = "usage: lorisse-page (--ask <path> [--hear <path>] | --apps <folder>) \
+pub const USAGE: &str = "usage: lorisse-page (--ask <path> [--hear <path>] | --apps <folder> [--home <app>]) \
      [--listen <address:port>] [--title <text>] [--seconds <n>] [--origin <scheme://host[:port]>]... \
      [--hear-seconds <n>]";
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8787";
@@ -30,6 +30,8 @@ pub struct Options {
     /// The script that turns a sound into text; none: no voice at all.
     pub hear: Option<PathBuf>,
     pub hear_seconds: u64,
+    /// With `--apps`: the app whose view the root shows; none: the plain list.
+    pub home: Option<String>,
 }
 
 /// An origin as compared: no trailing slash, capitals ignored.
@@ -65,6 +67,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
     let mut origins = Vec::new();
     let mut hear = None;
     let mut hear_seconds = DEFAULT_HEAR_SECONDS;
+    let mut home = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -76,6 +79,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--origin" => origins.push(checked_origin(&value(&mut args, &arg)?)?),
             "--hear" => hear = Some(PathBuf::from(value(&mut args, &arg)?)),
             "--hear-seconds" => hear_seconds = whole_seconds(&value(&mut args, &arg)?, &arg)?,
+            "--home" => home = Some(value(&mut args, &arg)?),
             other => return Err(format!("lorisse-page: unknown option {other}. {USAGE}")),
         }
     }
@@ -85,6 +89,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         }
         (None, None) => return Err(format!("lorisse-page: --ask or --apps is required. {USAGE}")),
         (Some(ask), None) => {
+            if home.is_some() {
+                return Err("lorisse-page: --home goes with --apps: it names one of its apps".to_string());
+            }
             if !ask.is_file() {
                 return Err(format!("lorisse-page: the script is not a file: {}", ask.display()));
             }
@@ -105,7 +112,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             return Err(format!("lorisse-page: the hearing script is not a file: {}", hear.display()));
         }
     }
-    Ok(Options { serve, listen, title, seconds, origins, hear, hear_seconds })
+    Ok(Options { serve, listen, title, seconds, origins, hear, hear_seconds, home })
 }
 
 fn whole_seconds(given: &str, name: &str) -> Result<u64, String> {
@@ -200,6 +207,17 @@ mod tests {
         assert!(both.contains("choose"), "{both}");
         assert!(parse(line(&["--apps", &file])).unwrap_err().contains(&file));
         assert!(parse(line(&["--apps", &folder, "--hear", &file])).is_err());
+    }
+
+    #[test]
+    fn a_home_is_taken_with_a_folder_of_apps_only() {
+        let file = a_file();
+        let folder = std::env::temp_dir().display().to_string();
+        let options = parse(line(&["--apps", &folder, "--home", "cave"])).unwrap();
+        assert_eq!(options.home.as_deref(), Some("cave"));
+        assert!(parse(line(&["--apps", &folder])).unwrap().home.is_none());
+        assert!(parse(line(&["--ask", &file, "--home", "cave"])).unwrap_err().contains("--apps"));
+        assert!(parse(line(&["--apps", &folder, "--home"])).is_err());
     }
 
     #[test]
