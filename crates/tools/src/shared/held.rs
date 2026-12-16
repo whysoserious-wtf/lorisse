@@ -3,6 +3,8 @@
 //! The limit itself lives in the store's opening (`Store::open_read_held`); nothing of the memory
 //! folder, no setting and no tool argument is read for it.
 
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use lorisse_store::{Limit, Store, StoreError};
@@ -17,12 +19,24 @@ pub const SEE: &str = "LORISSE_SEE";
 /// when set and empty.
 pub const WRITE: &str = "LORISSE_WRITE";
 
+/// The data file of the app a held start serves, an absolute path outside the memory folder.
+pub const APP_FILE: &str = "LORISSE_APP_FILE";
+
+/// `1` when this start may write the app's file.
+pub const APP_FILE_WRITE: &str = "LORISSE_APP_FILE_WRITE";
+
+/// The app's file of a held start: the path as given, and whether it may be written.
+pub(crate) struct AppFile {
+    pub(crate) path: PathBuf,
+    pub(crate) write: bool,
+}
+
 /// What the start says.
 pub(crate) enum Start {
     /// Neither variable set: not held.
     Free,
-    /// Held to these lists, as written.
-    Held(Limit),
+    /// Held to these lists, as written, with the app's file when one is named.
+    Held(Limit, Option<AppFile>),
     /// Held shut, and why.
     Shut(String),
 }
@@ -37,7 +51,15 @@ pub(crate) fn start() -> &'static Start {
 /// The limit of a held start; `None` when the start is not held, or is shut.
 pub(crate) fn limit() -> Option<&'static Limit> {
     match start() {
-        Start::Held(limit) => Some(limit),
+        Start::Held(limit, _) => Some(limit),
+        _ => None,
+    }
+}
+
+/// The app's file of a held start; `None` when none is named, or the start is not held or shut.
+pub(crate) fn app_file() -> Option<&'static AppFile> {
+    match start() {
+        Start::Held(_, app) => app.as_ref(),
         _ => None,
     }
 }
@@ -65,6 +87,8 @@ fn shut(why: &str) -> String {
 fn read() -> Start {
     let see = variable(SEE);
     let write = variable(WRITE);
+    let app = variable(APP_FILE);
+    let app_write = variable(APP_FILE_WRITE);
     let unreplaced = [(SEE, &see), (WRITE, &write)]
         .into_iter()
         .find(|(_, v)| v.as_deref().is_some_and(|t| t.contains("${")));
@@ -72,10 +96,15 @@ fn read() -> Start {
         return Start::Shut(shut(&format!("{name} holds a value that is not a list of repositories")));
     }
     let Some(see) = see else {
-        return match write {
-            None => Start::Free,
-            Some(_) => Start::Shut(shut(&format!("its start names repositories to write in ({WRITE}) and none to see ({SEE})"))),
+        return match (&write, &app, &app_write) {
+            (None, None, None) => Start::Free,
+            (Some(_), _, _) => Start::Shut(shut(&format!("its start names repositories to write in ({WRITE}) and none to see ({SEE})"))),
+            _ => Start::Shut(shut(&format!("its start names an app's file ({APP_FILE} or {APP_FILE_WRITE}) and no repository to see ({SEE})"))),
         };
+    };
+    let app = match app_file_of(app, app_write) {
+        Ok(app) => app,
+        Err(why) => return Start::Shut(shut(&why)),
     };
     let see = names(&see);
     if see.is_empty() {
@@ -88,18 +117,63 @@ fn read() -> Start {
             "its start names {name} to write in, which is not among the repositories it sees"
         )));
     }
-    Start::Held(Limit { see, write })
+    Start::Held(Limit { see, write }, app)
+}
+
+/// The app's file as the start names it, the path taken as given; or why the start is shut.
+fn app_file_of(app: Option<String>, app_write: Option<String>) -> Result<Option<AppFile>, String> {
+    let write = match app_write.as_deref() {
+        None => false,
+        Some("1") => true,
+        Some(other) => {
+            return Err(format!("{APP_FILE_WRITE} is \"{other}\", and only 1 says the app's file may be written"))
+        }
+    };
+    let Some(text) = app else {
+        return match write {
+            true => Err(format!("its start says the app's file may be written ({APP_FILE_WRITE}) and names none ({APP_FILE})")),
+            false => Ok(None),
+        };
+    };
+    let path = PathBuf::from(&text);
+    if text.trim().is_empty() || text.contains("${") || !path.is_absolute() {
+        return Err(format!("the app's file \"{text}\" ({APP_FILE}) is not an absolute path"));
+    }
+    if path.is_dir() {
+        return Err(format!("the app's file {} is a folder", shown(&path)));
+    }
+    if !path.parent().is_some_and(Path::is_dir) {
+        return Err(format!("the folder of the app's file {} does not exist", shown(&path)));
+    }
+    Ok(Some(AppFile { path, write }))
+}
+
+/// A path as it is said: forward slashes.
+pub(crate) fn shown(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// Whether the app's file is the memory folder or inside it, its links followed.
+fn inside(file: &Path, root: &Path) -> bool {
+    let Ok(root) = fs::canonicalize(root) else { return false };
+    let folder = file.parent().and_then(|p| fs::canonicalize(p).ok());
+    let real = fs::canonicalize(file).ok();
+    [folder, real].into_iter().flatten().any(|p| p.starts_with(&root))
 }
 
 /// What a tool answers instead of its own answer: the start held shut, or held to a list the
 /// memory folder found cannot hold; `None` otherwise, and when no memory folder is found.
 pub(crate) fn gate() -> Option<Answer> {
-    let limit = match start() {
+    let (limit, app) = match start() {
         Start::Free => return None,
         Start::Shut(said) => return Some(Answer::error(said.clone())),
-        Start::Held(limit) => limit,
+        Start::Held(limit, app) => (limit, app),
     };
     let Folder::At(root, _) = folder::find() else { return None };
+    if let Some(app) = app.as_ref().filter(|a| inside(&a.path, &root)) {
+        let why = format!("the app's file {} is inside the memory folder", shown(&app.path));
+        return Some(Answer::error(shut(&why)));
+    }
     match Store::check_limit(&root, PROVIDER, limit) {
         Err(StoreError::Held(why)) => Some(Answer::error(shut(&why))),
         _ => None,
@@ -136,12 +210,20 @@ pub(crate) fn said() -> Option<String> {
         [one] => format!(" A filing that names no repository goes to {one}."),
         _ => String::new(),
     };
+    let app = match app_file() {
+        Some(AppFile { path, write: true }) => format!(" The app's file: {}; this start may read it and write it.", shown(path)),
+        Some(AppFile { path, write: false }) => format!(" The app's file: {}; this start may read it, never write it.", shown(path)),
+        None => String::new(),
+    };
     Some(format!(
-        "This start of Lorisse is held: it sees the repositories {} and no other, and {}; it makes no repository, writes no rule and never syncs.{default}",
+        "This start of Lorisse is held: it sees the repositories {} and no other, and {}; it makes no repository, writes no rule and never syncs.{default}{app}",
         listed(&limit.see),
         writes_in(limit)
     ))
 }
+
+/// What a tool that takes a file of the machine into the memory answers on a held start.
+pub const NO_FILE: &str = "This start of Lorisse is held, and a held start never takes a file of the machine into the memory: nothing was copied.";
 
 /// The one sentence of a write a held start refuses; nothing was written.
 pub(crate) fn refusal() -> String {

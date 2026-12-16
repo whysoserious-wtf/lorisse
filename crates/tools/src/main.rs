@@ -120,7 +120,7 @@ fn handle(line: &str) -> Option<String> {
             let name = params.and_then(|p| p.get("name")).and_then(Json::as_str);
             let args = params.and_then(|p| p.get("arguments"));
             match name {
-                Some(tool) if NAMES.contains(&tool) => result(id, answer(tool, args)),
+                Some(tool) if NAMES.contains(&tool) || shared::app::declared(tool) => result(id, answer(tool, args)),
                 Some(other) => error(id, -32602, &format!("Unknown tool: {}", other)),
                 None => error(id, -32602, "Missing tool name"),
             }
@@ -144,6 +144,8 @@ fn answer(tool: &str, args: Option<&Json>) -> Json {
             "start" => first_day::start(args),
             "sync" => sync::call(args),
             "search" | "read" | "links" => reading::call(tool, arg),
+            "app_data" => shared::app::read(),
+            "app_data_write" => shared::app::write(args),
             _ => shared::write::call(tool, args),
         }
     });
@@ -180,6 +182,8 @@ enum Does {
     WritesOnce,
     /// Writes, adding only, and reaches the person's own remotes.
     Reaches,
+    /// Replaces one file whole, a second same call changing nothing.
+    Replaces,
 }
 
 /// What an argument holds.
@@ -213,8 +217,8 @@ fn card(name: &str, description: &str, args: &[Arg], does: Does) -> Json {
     let required = args.iter().filter(|a| a.3).map(|a| Json::str(a.0)).collect();
     let mut hints = vec![("readOnlyHint", Json::Bool(does == Does::Reads))];
     if does != Does::Reads {
-        hints.push(("destructiveHint", Json::Bool(false)));
-        hints.push(("idempotentHint", Json::Bool(does == Does::WritesOnce)));
+        hints.push(("destructiveHint", Json::Bool(does == Does::Replaces)));
+        hints.push(("idempotentHint", Json::Bool(matches!(does, Does::WritesOnce | Does::Replaces))));
     }
     hints.push(("openWorldHint", Json::Bool(does == Does::Reaches)));
     Json::obj(vec![
@@ -234,7 +238,29 @@ fn card(name: &str, description: &str, args: &[Arg], does: Does) -> Json {
 
 const PIECE: &str = "a number such as M-0002, or a person's or a tag's name";
 
+/// Every tool this start declares: the nineteen, then the app's file's when the start names one.
 fn tool_list() -> Vec<Json> {
+    let mut list = common_tools();
+    if shared::app::declared("app_data") {
+        list.push(card(
+            "app_data",
+            "Gives the data file of the app this start serves, whole: the file the app's view reads, made from the person's memory by another agent, never the memory itself. Use it when the person asks what the app shows; to know what they decided or noted, search the memory instead.",
+            &[],
+            Does::Reads,
+        ));
+    }
+    if shared::app::declared("app_data_write") {
+        list.push(card(
+            "app_data_write",
+            "Replaces the data file of the app this start serves, whole, with the content given: JSON, at most 2 MiB; the app's view reads it, and a content refused leaves the file as it was. It is made from the person's memory, never the memory itself: nothing is filed. Use it when what the memory holds for the app has changed, writing the whole file each time.",
+            &[Arg("content", Of::Text, "the app's data, whole, as JSON text", true)],
+            Does::Replaces,
+        ));
+    }
+    list
+}
+
+fn common_tools() -> Vec<Json> {
     vec![
         card(
             "where",

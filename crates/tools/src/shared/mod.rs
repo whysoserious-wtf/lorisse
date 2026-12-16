@@ -2,6 +2,7 @@
 //! call, the folder opened at the call without the confidential right but for a repository
 //! open to Claude; `write` holds the writing call every writing tool goes through.
 
+pub(crate) mod app;
 pub(crate) mod held;
 pub(crate) mod write;
 

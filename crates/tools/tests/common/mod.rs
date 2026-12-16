@@ -21,6 +21,8 @@ pub const PROJECT: &str = "CLAUDE_PROJECT_DIR";
 /// the shell it was started from.
 pub const SEE: &str = "LORISSE_SEE";
 pub const WRITE: &str = "LORISSE_WRITE";
+pub const APP_FILE: &str = "LORISSE_APP_FILE";
+pub const APP_FILE_WRITE: &str = "LORISSE_APP_FILE_WRITE";
 
 /// The home folder the program takes; every run gets one of the test's own, never the real one.
 pub const HOME: &str = "LORISSE_HOME";
@@ -42,7 +44,7 @@ pub fn program(env: &[(&str, &str)], cwd: Option<&Path>) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_lorisse"));
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env_remove(SETTING).env_remove(PROJECT).env_remove("CLAUDE_PLUGIN_OPTION_MEMORY_FOLDER");
-    cmd.env_remove(SEE).env_remove(WRITE);
+    cmd.env_remove(SEE).env_remove(WRITE).env_remove(APP_FILE).env_remove(APP_FILE_WRITE);
     cmd.env(HOME, no_home());
     for (k, v) in env {
         cmd.env(k, v);
