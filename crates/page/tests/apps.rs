@@ -302,7 +302,7 @@ fn a_view_gets_the_line_and_the_voice_by_one_script_and_each_app_its_own_scripts
     }
     let style = site.get("/_lorisse/talk.css");
     assert!(style.header("content-type").unwrap().starts_with("text/css"));
-    assert!(style.text().contains("min-width: 72px"));
+    assert!(style.text().contains("#lorisse-talk .cb-eye { position: relative; display: block; width: 72px; height: 72px;"));
     for (app, line, button) in [("cave", true, true), ("notes", true, false), ("plain", false, false)] {
         let talk = site.talk(app);
         assert_eq!(talk.status, 200, "{app}");
@@ -644,10 +644,65 @@ fn an_answer_writes_itself_the_conversation_opens_and_the_part_stays_at_the_bott
         "text-overflow: ellipsis",
         "mask-image",
         "@media (prefers-reduced-motion: reduce)",
-        "@media (prefers-color-scheme: dark)",
+        "color-scheme: dark;",
     ] {
         assert!(css.contains(word), "the style lacks {word}");
     }
+}
+
+#[test]
+fn the_part_to_talk_in_is_her_eye_with_its_states_dark_only_and_guarded_against_a_zoom() {
+    let site = start("eye", &two_apps("eye"), &[]);
+    let js = site.get("/_lorisse/talk.js").text();
+    let css = site.get("/_lorisse/talk.css").text();
+    for word in [
+        "made(\"span\", \"cb-eye\")",
+        "made(\"span\", \"cb-eye-off\")",
+        "made(\"span\", \"cb-eye-off-in\")",
+        "made(\"span\", \"cb-eye-q cb-eye-q--\" + n)",
+        "made(\"span\", \"cb-eye-core\")",
+        "made(\"span\", \"cb-eye-pupil\")",
+        "made(\"span\", \"cb-eye-inner\")",
+        "made(hears ? \"button\" : \"span\"",
+        "eyeButton.addEventListener(\"click\"",
+        "\"Parler à Lorisse\"",
+        "stateLine.textContent = letters.slice(0, shown).join(\"\")",
+    ] {
+        assert!(js.contains(word), "the script lacks {word}");
+    }
+    for (state, word) in [("rest", "\"parler\""), ("listening", "\"j'écoute…\""), ("thinking", "\"je cherche…\""), ("writing", "\"j'écris…\""), ("done", "\"voilà.\"")] {
+        assert!(js.contains(&format!("{state}: ")) && js.contains(word), "the script lacks the state {state} {word}");
+        assert!(js.contains(&format!("look(\"{state}\")")) || state == "listening", "the state {state} is never shown");
+    }
+    assert!(js.contains("face.listen(true)") && js.contains("face.listen(false)"));
+    for word in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment", "lt-mic", "createElementNS"] {
+        assert!(!js.contains(word), "the script holds {word}");
+    }
+    assert_eq!(js.matches("fetch(").count(), 2, "nothing more is loaded");
+    for word in ["localStorage", "sessionStorage", "indexedDB", "cookie"] {
+        assert!(!js.contains(word), "the script keeps something: {word}");
+    }
+    assert!(!css.contains("prefers-color-scheme"), "a theme by the device remains");
+    assert!(!css.contains("@import") && !css.contains("url("), "the style loads from elsewhere");
+    for word in [
+        "--cb-bg: #07111a",
+        "--cb-orange: #ffb703",
+        "--cb-blue: #4cc9f0",
+        "--cb-green: #3ddc97",
+        "touch-action: manipulation",
+        "-webkit-text-size-adjust: 100%",
+        "max-width: 100vw",
+        "overflow-x: hidden",
+        "position: fixed; left: 0; right: 0; bottom: 0;",
+        "max-width: 820px; margin: 0 auto; max-height: 90vh;",
+        "font: 19px/1.5",
+        "#lorisse-talk .cb-eye-q { animation: none !important; }",
+    ] {
+        assert!(css.contains(word), "the style lacks {word}");
+    }
+    let at = css.find("position: fixed").unwrap();
+    let fixed = &css[css[..at].rfind('{').unwrap()..at + css[at..].find('}').unwrap()];
+    assert!(!fixed.contains("width: 100%") && !fixed.contains("margin: 0 auto"), "the fixed part is a centred box again: {fixed}");
 }
 
 #[test]

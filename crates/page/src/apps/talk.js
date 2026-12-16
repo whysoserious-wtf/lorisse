@@ -6,7 +6,14 @@ const app = location.pathname.split("/")[1] || "";
 if (!/^[a-z0-9-]{1,40}$/.test(app)) return;
 const base = "/" + app;
 const asked = { cache: "no-store", referrerPolicy: "same-origin" };
-const SVG = "http://www.w3.org/2000/svg";
+const WRITE_LETTERS = 2;
+const WRITE_EVERY_MILLISECONDS = 24;
+const DONE_MILLISECONDS = 1400;
+const lessMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+const BLUE = "var(--cb-blue)";
+const ORANGE = "var(--cb-orange)";
+const PINK = "var(--cb-pink)";
+const GREEN = "var(--cb-green)";
 
 function ready(then) {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", then);
@@ -27,25 +34,103 @@ function made(tag, className, text) {
   return element;
 }
 
-function drawn(tag, attributes) {
-  const element = document.createElementNS(SVG, tag);
-  for (const name of Object.keys(attributes)) element.setAttribute(name, attributes[name]);
-  return element;
+function slowed() {
+  return lessMotion !== null && lessMotion.matches;
 }
 
-function micButton() {
-  const button = made("button", "lt-mic");
-  button.type = "button";
-  button.setAttribute("aria-label", "Speak");
-  button.setAttribute("aria-pressed", "false");
-  const svg = drawn("svg", { viewBox: "0 0 24 24", width: "36", height: "36", "aria-hidden": "true" });
-  svg.appendChild(drawn("rect", { x: "9", y: "2.5", width: "6", height: "12", rx: "3", fill: "currentColor" }));
-  svg.appendChild(drawn("path", {
-    d: "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7", fill: "none",
-    stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round",
-  }));
-  button.appendChild(svg);
-  return button;
+// Her eye, the site's own, built element by element: a button to talk when the
+// app can hear, else a plain face that a touch leaves alone.
+function herEye(hears) {
+  const eye = made(hears ? "button" : "span", hears ? "lt-eye" : "lt-eye lt-eye-still");
+  if (hears) {
+    eye.type = "button";
+    eye.setAttribute("aria-label", "Parler à Lorisse");
+    eye.setAttribute("aria-pressed", "false");
+  } else {
+    eye.setAttribute("aria-hidden", "true");
+  }
+  const drawing = made("span", "cb-eye");
+  const quarters = [1, 2, 3, 4].map((n) => made("span", "cb-eye-q cb-eye-q--" + n));
+  const core = made("span", "cb-eye-core");
+  const pupil = made("span", "cb-eye-pupil");
+  pupil.appendChild(made("span", "cb-eye-inner"));
+  core.appendChild(pupil);
+  drawing.append(made("span", "cb-eye-off"), made("span", "cb-eye-off-in"), ...quarters, core);
+  eye.appendChild(drawing);
+  return { eye, quarters };
+}
+
+// Her states, by the eye's colours and one short line that writes itself.
+function herFace(quarters, stateLine, hears) {
+  const WORDS = {
+    rest: hears ? "parler" : "",
+    listening: "j'écoute…",
+    thinking: "je cherche…",
+    writing: "j'écris…",
+    done: "voilà.",
+  };
+  let current = "rest";
+  let listening = false;
+  let backToRest = null;
+  let lineTimer = null;
+
+  function quarter(i, color, work) {
+    const q = quarters[i];
+    q.style.animation = work ? "lt-eye-work 1s ease-in-out infinite" : "none";
+    q.style.background = color || "transparent";
+    q.style.opacity = color ? "1" : "0";
+  }
+
+  function says(text) {
+    clearInterval(lineTimer);
+    const letters = Array.from(text);
+    if (slowed() || letters.length === 0) {
+      stateLine.textContent = text;
+      return;
+    }
+    let shown = 0;
+    stateLine.textContent = "";
+    lineTimer = setInterval(() => {
+      shown += WRITE_LETTERS;
+      stateLine.textContent = letters.slice(0, shown).join("");
+      if (shown >= letters.length) clearInterval(lineTimer);
+    }, WRITE_EVERY_MILLISECONDS);
+  }
+
+  // As the mock-up: rest as on the site; listening orange all round; looking the
+  // quarters in turn; writing blue; done green a moment.
+  function paint(state) {
+    if (state === "rest") {
+      quarters.forEach((q) => {
+        q.style.animation = "";
+        q.style.background = "";
+        q.style.opacity = "";
+      });
+      quarter(2, "");
+      quarter(3, "");
+    }
+    if (state === "listening") for (let i = 0; i < 4; i++) quarter(i, ORANGE, true);
+    if (state === "thinking") for (let i = 0; i < 4; i++) quarter(i, i === 0 ? BLUE : PINK, i !== 0);
+    if (state === "writing") for (let i = 0; i < 4; i++) quarter(i, BLUE, false);
+    if (state === "done") for (let i = 0; i < 4; i++) quarter(i, GREEN, false);
+    says(WORDS[state]);
+  }
+
+  // While she listens the eye stays orange; what else happens is shown after.
+  function look(state) {
+    clearTimeout(backToRest);
+    current = state;
+    if (!listening) paint(state);
+    if (state === "done") backToRest = setTimeout(() => look("rest"), DONE_MILLISECONDS);
+  }
+
+  function listen(on) {
+    listening = on;
+    paint(on ? "listening" : current);
+  }
+
+  paint("rest");
+  return { look, listen };
 }
 
 function build(talk) {
@@ -55,6 +140,8 @@ function build(talk) {
   document.head.appendChild(style);
   const root = made("section");
   root.id = "lorisse-talk";
+  root.setAttribute("aria-label", "Parler à Lorisse");
+  const box = made("div", "lt-box");
   const head = made("div", "lt-head");
   const allButton = made("button", "lt-all", "toute la conversation");
   allButton.type = "button";
@@ -71,28 +158,33 @@ function build(talk) {
   const lastAnswer = made("p", "lt-last-answer");
   lastAnswer.setAttribute("aria-live", "polite");
   last.append(lastMine, lastAnswer);
-  const waiting = made("p", "lt-waiting", "The agent is answering…");
-  waiting.hidden = true;
-  const footer = made("footer", talk.button ? "voice" : "");
+  const hears = Boolean(talk.button);
+  const { eye, quarters } = herEye(hears);
+  const stateLine = made("p", "lt-state");
+  const faceBox = made("div", "lt-face");
+  faceBox.append(eye, stateLine);
+  const face = herFace(quarters, stateLine, hears);
+  const main = made("div", "lt-main");
+  main.appendChild(last);
+  const now = made("div", "lt-now");
+  now.append(faceBox, main);
+  const footer = made("footer");
   const field = made("textarea");
   field.rows = 2;
   field.setAttribute("aria-label", "Your sentence");
   field.placeholder = "Write here";
   const sendButton = made("button", "lt-send", "Send");
   sendButton.type = "button";
-  root.append(head, log, last, waiting);
   let voiceLine = null;
-  let mic = null;
-  if (talk.button) {
+  if (hears) {
     voiceLine = made("p", "lt-voice-line");
     voiceLine.setAttribute("aria-live", "polite");
     voiceLine.hidden = true;
-    root.appendChild(voiceLine);
-    mic = micButton();
-    footer.appendChild(mic);
+    main.appendChild(voiceLine);
   }
   footer.append(field, sendButton);
-  root.appendChild(footer);
+  box.append(head, log, now, footer);
+  root.appendChild(box);
   document.body.appendChild(root);
 
   let conversation = null;
@@ -101,9 +193,6 @@ function build(talk) {
   let open = false;
   let anything = false;
   let writing = null;
-  const WRITE_LETTERS = 2;
-  const WRITE_EVERY_MILLISECONDS = 24;
-  const lessMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
   // Room at the bottom of the page, so the view's last lines scroll above the part.
   const ownRoom = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
@@ -138,12 +227,14 @@ function build(talk) {
   function write(text, places) {
     finishWriting(false);
     const letters = Array.from(text);
-    if ((lessMotion !== null && lessMotion.matches) || letters.length === 0) {
+    if (slowed() || letters.length === 0) {
       for (const place of places) place.textContent = text;
       lastAnswer.scrollTop = 0;
       fitLast();
+      face.look("done");
       return;
     }
+    face.look("writing");
     const nodes = places.map((place) => {
       const node = document.createTextNode("");
       const cursor = made("span", "lt-cursor");
@@ -175,6 +266,7 @@ function build(talk) {
     lastAnswer.removeAttribute("aria-busy");
     if (touched) lastAnswer.scrollTop = 0;
     fitLast();
+    face.look("done");
   }
 
   // Every line of the conversation is put in as text, never as HTML.
@@ -193,7 +285,10 @@ function build(talk) {
     } else {
       lastAnswer.className = "lt-last-answer " + kind;
       if (kind === "answer") write(text, [line, lastAnswer]);
-      else lastAnswer.textContent = text;
+      else {
+        lastAnswer.textContent = text;
+        face.look("rest");
+      }
     }
     setOpen(open);
   }
@@ -203,7 +298,6 @@ function build(talk) {
     field.disabled = on;
     sendButton.disabled = on;
     newButton.disabled = on;
-    waiting.hidden = !on;
   }
 
   function post(path, body, headers) {
@@ -233,6 +327,7 @@ function build(talk) {
     try {
       if (conversation === null && !(await begin())) return;
       show("mine", sentence);
+      face.look("thinking");
       field.value = "";
       const reply = await post("/ask", sentence, {
         "Content-Type": "text/plain; charset=utf-8",
@@ -263,6 +358,7 @@ function build(talk) {
     conversation = null;
     first = true;
     finishWriting(false);
+    face.look("rest");
     log.replaceChildren();
     lastMine.replaceChildren();
     lastAnswer.replaceChildren();
@@ -275,14 +371,14 @@ function build(talk) {
   lastAnswer.addEventListener("click", () => finishWriting(true));
   lastAnswer.addEventListener("scroll", fitLast);
   log.addEventListener("click", () => finishWriting(true));
-  if (mic !== null) voice(mic, voiceLine, field, post);
+  if (hears) voice(eye, voiceLine, field, post, face);
 }
 
-// The voice: one touch records, the next stops; the sound goes to /hear as a
-// WAV of 16 kHz, one channel, 16 bits; the text comes back into the field, never sent.
-// While it records, the sound so far goes to the same /hear now and then, and
+// The voice: one touch on her eye records, the next stops; the sound goes to /hear
+// as a WAV of 16 kHz, one channel, 16 bits; the text comes back into the field, never
+// sent. While it records, the sound so far goes to the same /hear now and then, and
 // its text is shown after the field's own as a guess, which the stop replaces.
-function voice(micButton, voiceLine, field, post) {
+function voice(eyeButton, voiceLine, field, post, face) {
   const MOST_MILLISECONDS = 60000;
   const GUESS_EVERY_MILLISECONDS = 1500;
   const GUESS_LEAST_SECONDS = 1;
@@ -370,6 +466,7 @@ function voice(micButton, voiceLine, field, post) {
     } catch (error) {
       voiceBusy = false;
       voiceSays("The browser refuses the microphone: nothing recorded.", true);
+      face.look("rest");
       return;
     }
     let context, source, processor;
@@ -381,6 +478,7 @@ function voice(micButton, voiceLine, field, post) {
       stream.getTracks().forEach((track) => track.stop());
       voiceBusy = false;
       voiceSays("The browser cannot record here: nothing recorded.", true);
+      face.look("rest");
       return;
     }
     const chunks = [];
@@ -392,10 +490,11 @@ function voice(micButton, voiceLine, field, post) {
     recording = { stream, context, source, processor, chunks, timer, ticker };
     guessLeft = 0;
     voiceBusy = false;
-    micButton.classList.add("recording");
-    micButton.setAttribute("aria-pressed", "true");
+    eyeButton.classList.add("recording");
+    eyeButton.setAttribute("aria-pressed", "true");
     guessOn();
-    voiceSays("Recording…", false);
+    voiceSays("", false);
+    face.listen(true);
   }
 
   async function stopRecording() {
@@ -410,15 +509,17 @@ function voice(micButton, voiceLine, field, post) {
     stream.getTracks().forEach((track) => track.stop());
     const rate = context.sampleRate;
     await context.close();
-    micButton.classList.remove("recording");
-    micButton.setAttribute("aria-pressed", "false");
-    voiceSays("Waiting for the text…", false);
+    eyeButton.classList.remove("recording");
+    eyeButton.setAttribute("aria-pressed", "false");
+    face.listen(false);
+    face.look("thinking");
     if (guessing !== null) await guessing;
     const samples = joined(chunks);
     if (samples.length === 0) {
       guessOff();
       voiceBusy = false;
       voiceSays("", false);
+      face.look("rest");
       return;
     }
     let wav;
@@ -428,6 +529,7 @@ function voice(micButton, voiceLine, field, post) {
       guessOff();
       voiceBusy = false;
       voiceSays("The page could not make the sound: nothing sent.", true);
+      face.look("rest");
       return;
     }
     await hearSound(wav);
@@ -469,8 +571,7 @@ function voice(micButton, voiceLine, field, post) {
 
   // The text of the whole sound takes the guess's place, or the line says why not.
   async function hearSound(wav) {
-    micButton.disabled = true;
-    voiceSays("Waiting for the text…", false);
+    eyeButton.disabled = true;
     try {
       const reply = await post("/hear", wav, { "Content-Type": "audio/wav" });
       const text = (await reply.text()).trim();
@@ -478,22 +579,26 @@ function voice(micButton, voiceLine, field, post) {
       if (reply.ok) {
         if (text !== "") field.value = field.value === "" ? text : field.value + " " + text;
         voiceSays("", false);
+        face.look("done");
         field.focus();
       } else if (reply.status === 422) {
         voiceSays("Another voice: nothing written.", true);
+        face.look("rest");
       } else {
         voiceSays(text, true);
+        face.look("rest");
       }
     } catch (error) {
       guessOff();
       voiceSays("The page could not reach the program.", true);
+      face.look("rest");
     } finally {
       voiceBusy = false;
-      micButton.disabled = false;
+      eyeButton.disabled = false;
     }
   }
 
-  micButton.addEventListener("click", () => {
+  eyeButton.addEventListener("click", () => {
     if (recording !== null) stopRecording();
     else if (!voiceBusy) startRecording();
   });
