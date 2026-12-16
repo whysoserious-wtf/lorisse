@@ -62,19 +62,7 @@ We want the person to speak instead of typing, with one large button, and to see
 - **C-7.4** A hearing script that says the voice is not the person's gives one line that says so, and nothing lands in the line. Any other failure, or a script past its time, gives one line too; the line to write in still works.
 - **C-7.5** A sound is taken only from the page the program served, as a sentence is (C-6.2), up to a size of its own. The program keeps no sound: none is written, none is logged.
 
-## 8. Several apps
-
-We want one program to serve every app of a folder: each its own view, its own data and its own scripts, and a home that lists them. An app is a folder; adding one adds no program.
-
-- **C-8.1** Started with a folder of apps instead of one script, the program serves each app of that folder under the app's own name, and at the root a home that lists the apps by their titles, and nothing else. A folder is an app when it holds its declaration; any other folder is not served.
-- **C-8.2** An app's view is its own files, served as they are, and only the files of its view: a path that leaves it is refused. Its data are served the same way, to read only: the program never writes them, and always gives them as they are now.
-- **C-8.3** A view gets the line to write in, the conversation and the voice by including one script the program serves. The app then takes a sentence and a sound as themes 5 and 7 say, with the scripts its own declaration names and those of no other app. An app whose declaration names no script has no line, and one that names no script to hear has no button.
-- **C-8.4** A sentence or a sound for an app is taken only from that app's own view: the page of another app, or the home, cannot speak to it. A conversation belongs to the app that opened it.
-- **C-8.5** One sentence at a time for each app: an app that is answering does not hold another back.
-- **C-8.6** The declarations are read once, at the start. An app whose declaration cannot be read, or names a script that is not there, is left out, and the program says which and why when it starts; the other apps are served.
-- **C-8.7** A view loads only what the program serves: the browser is told to refuse every other address, for the home and for each app.
-
-## 9. Behaviour
+## 8. Behaviour
 
 | Situation | Reaction |
 |---|---|
@@ -85,17 +73,12 @@ We want one program to serve every app of a folder: each its own view, its own d
 | a request from another page, or for another path | refused; nothing is run |
 | the button touched while the browser refuses the microphone | one line that says so; the line to write in still works |
 | a sound while another is being heard | one line that says to wait; nothing is run |
-| a folder of apps and a script both named at the start | the program does not start, and says to choose |
-| a folder of apps with no app in it | the program starts; the home says there is none |
-| an app's declaration that cannot be read | that app is left out, named at the start; the others are served |
-| a path that leaves an app's view or its data | the answer for a thing that is not there |
-| a sentence for an app sent from another app's page | refused; nothing is run |
 
-## 10. Wanted, not promised yet
+## 9. Wanted, not promised yet
 
 - the answer shown as it comes
 - a part of the page the script can draw in
 
-## 11. Non-goals
+## 10. Non-goals
 
 - an account, a password, several people: one person, one page, behind a network that is theirs
