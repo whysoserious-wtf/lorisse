@@ -93,16 +93,26 @@ fn render(title: &str, token: &str, voice: bool) -> String {
 }
 
 pub fn run(options: Options) -> Result<(), String> {
+    let found = match &options.serve {
+        Serve::Apps(folder) => {
+            let found = declaration::load(folder, options.seconds, options.hear_seconds)?;
+            if let Some(home) = &options.home {
+                site::check_home(home, &found)?;
+            }
+            Some(found)
+        }
+        Serve::One(_) => None,
+    };
     let listener = TcpListener::bind(&options.listen)
         .map_err(|e| format!("lorisse-page: cannot listen on {}: {e}", options.listen))?;
     let address = listener.local_addr().map_err(|e| format!("lorisse-page: {e}"))?;
     let door = Door { origins: options.origins, listening: address.to_string() };
-    let served = match options.serve {
-        Serve::Apps(folder) => {
-            let found = declaration::load(&folder, options.seconds, options.hear_seconds)?;
-            Served::Apps(site::Site::new(door, &options.title, found))
+    let served = match (options.serve, found) {
+        (Serve::Apps(_), found) => {
+            let found = found.unwrap_or_default();
+            Served::Apps(site::Site::new(door, &options.title, options.home, found))
         }
-        Serve::One(script) => {
+        (Serve::One(script), _) => {
             let talk = Talk::new(Some(script), options.seconds, options.hear, options.hear_seconds);
             let page = render(&options.title, &talk.token, talk.hear.is_some());
             Served::One(State { talk, door, page })

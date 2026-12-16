@@ -540,6 +540,117 @@ fn a_folder_with_no_app_starts_and_its_home_says_there_is_none() {
 }
 
 #[test]
+fn a_home_named_sends_the_root_to_its_app_which_stays_under_its_name() {
+    let site = start("homed", &two_apps("homed"), &["--home", "cave", "--title", "Mes apps"]);
+    let root = site.get("/");
+    assert_eq!(root.status, 302);
+    assert_eq!(root.header("location").as_deref(), Some("/cave/"));
+    assert_eq!(root.header("cache-control").as_deref(), Some("no-store"));
+    let text = root.text();
+    assert!(!text.contains("<a ") && !text.contains("Mes apps") && !text.contains("Notes"), "{text}");
+    let view = site.get("/cave/");
+    assert_eq!(view.status, 200);
+    assert!(view.text().contains("/_lorisse/talk.js"));
+    assert_eq!(site.get("/cave/style.css").text(), "body { color: red; }");
+    assert_eq!(site.get("/notes/").text(), "NOTES-VIEW");
+    assert_eq!(site.talk("cave").status, 200);
+    let allowed = "https://lorisse-vps.example.ts.net";
+    let guarded = start("homed-origin", &two_apps("homed-origin"), &["--home", "notes", "--origin", allowed]);
+    let under_its_name = guarded.send_as("lorisse-vps.example.ts.net", "GET", "/", &[], b"");
+    assert_eq!(under_its_name.header("location").as_deref(), Some("/notes/"));
+    assert_eq!(guarded.send_as("evil.example", "GET", "/", &[], b"").status, 404);
+}
+
+/// The program started with this line; it must stop at once, one line on its error output.
+fn does_not_start(words: &[&str]) -> String {
+    let output = Command::new(PROGRAM).args(words).args(["--listen", "127.0.0.1:0"]).stdin(Stdio::null()).output().unwrap();
+    assert!(output.status.code().is_some_and(|c| c != 0), "{words:?}");
+    assert!(output.stdout.is_empty(), "{words:?}");
+    let said = String::from_utf8(output.stderr).unwrap();
+    one_line(&said);
+    said
+}
+
+#[test]
+fn a_home_that_is_not_an_app_served_or_without_apps_does_not_start() {
+    let apps = two_apps("no-home");
+    write(&apps.join("broken/app.yaml"), b"colour: red\n");
+    let folder = apps.display().to_string();
+    for home in ["stray", "nobody", "broken", "Cave", "_lorisse"] {
+        let said = does_not_start(&["--apps", &folder, "--home", home]);
+        assert!(said.contains("--home") && said.contains(home), "{home}: {said}");
+    }
+    assert!(does_not_start(&["--apps", &folder, "--home", "broken"]).contains("unknown key colour"));
+    let alone = does_not_start(&["--ask", SCRIPT, "--home", "cave"]);
+    assert!(alone.contains("--apps"), "{alone}");
+}
+
+#[test]
+fn the_list_of_apps_names_each_app_served_by_its_title_and_nothing_else() {
+    let apps = two_apps("list");
+    write(&apps.join("broken/app.yaml"), b"title: Broken\ncolour: red\n");
+    write(&apps.join("broken/view/index.html"), b"BROKEN");
+    let site = start("list", &apps, &[]);
+    let list = site.get("/_lorisse/apps.json");
+    assert_eq!(list.status, 200);
+    assert!(list.header("content-type").unwrap().starts_with("application/json"));
+    for (name, value) in [("cache-control", "no-store"), ("x-content-type-options", "nosniff"), ("connection", "close")] {
+        assert_eq!(list.header(name).as_deref(), Some(value), "{name}");
+    }
+    let text = list.text();
+    assert_eq!(text, "[{\"name\":\"cave\",\"title\":\"La \\u003ccave\\u003e\"},{\"name\":\"notes\",\"title\":\"Notes\"}]");
+    assert!(!text.contains("stray") && !text.contains("roken") && !text.contains("runner"));
+    let keys: Vec<&str> = text.split("\":").map(|before| before.rsplit('"').next().unwrap()).collect();
+    assert_eq!(keys[..keys.len() - 1], ["name", "title", "name", "title"]);
+    assert_eq!(site.get("/_lorisse/apps.json?x=1").text(), text);
+    let allowed = "https://lorisse-vps.example.ts.net";
+    let guarded = start("list-origin", &two_apps("list-origin"), &["--origin", allowed]);
+    assert_eq!(guarded.send_as("lorisse-vps.example.ts.net", "GET", "/_lorisse/apps.json", &[], b"").status, 200);
+    assert_eq!(guarded.send_as("evil.example", "GET", "/_lorisse/apps.json", &[], b"").status, 404);
+}
+
+#[test]
+fn an_answer_writes_itself_the_conversation_opens_and_the_part_stays_at_the_bottom() {
+    let site = start("writes", &two_apps("writes"), &[]);
+    let js = site.get("/_lorisse/talk.js").text();
+    let css = site.get("/_lorisse/talk.css").text();
+    for word in [
+        "WRITE_LETTERS = 2",
+        "WRITE_EVERY_MILLISECONDS = 24",
+        "setInterval(step, WRITE_EVERY_MILLISECONDS)",
+        "\"(prefers-reduced-motion: reduce)\"",
+        "lessMotion.matches",
+        "\"toute la conversation\"",
+        "allButton.addEventListener(\"click\", () => setOpen(!open))",
+        "lastAnswer.addEventListener(\"click\", () => finishWriting(true))",
+        "made(\"span\", \"lt-cursor\")",
+        "node.data = part",
+        "document.body.style.paddingBottom",
+    ] {
+        assert!(js.contains(word), "the script lacks {word}");
+    }
+    for word in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "DOMParser", "createContextualFragment", "srcdoc", "new Function"] {
+        assert!(!js.contains(word), "the script holds {word}");
+    }
+    for word in ["localStorage", "sessionStorage", "indexedDB", "cookie", "caches"] {
+        assert!(!js.contains(word), "the script keeps something: {word}");
+    }
+    for word in [
+        "position: fixed",
+        "bottom: 0",
+        "max-width: 820px",
+        "margin: 0 auto",
+        "#lorisse-talk .lt-log { max-height: 50vh; overflow-y: auto;",
+        "text-overflow: ellipsis",
+        "mask-image",
+        "@media (prefers-reduced-motion: reduce)",
+        "@media (prefers-color-scheme: dark)",
+    ] {
+        assert!(css.contains(word), "the style lacks {word}");
+    }
+}
+
+#[test]
 fn nothing_is_written_and_no_sentence_nor_answer_is_printed() {
     let apps = two_apps("keeps");
     let site = start("keeps", &apps, &[]);

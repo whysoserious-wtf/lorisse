@@ -34,6 +34,9 @@ We want one program to serve every app of a folder: each its own view, its own d
 - **C-4.4** A sentence or a sound for an app is taken only with what the program gave that app's own view: the home, another app's page as it was written, and a page of another site cannot speak to it. A conversation belongs to the app that opened it. The views of one folder trust each other: a view written on purpose against another app of the same folder is not stopped, and apps that must not trust each other are served by two programs.
 - **C-4.5** One sentence at a time for each app: an app that is answering does not hold another back.
 - **C-4.6** The declarations are read once, at the start. An app whose declaration cannot be read, or names a script that is not there, is left out, and the program says which and why when it starts; the other apps are served.
+- **C-4.8** One app of the folder can be named at the start as the home: the root then shows that app's view in place of the plain list, and the app stays served under its own name too. A home named that is not an app of the folder keeps the program from starting, and it says so.
+- **C-4.9** A view can ask the program for the list of the apps served, their names and their titles and nothing else, so a home can draw the list its own way.
+- **C-4.10** In the part a view gets to talk in, an answer writes itself, a few letters at a time, and a touch on it shows it whole at once. Only the last sentence and its answer are shown until the person asks for the conversation; the part stays at the bottom of the view and never covers it whole.
 - **C-4.7** A view loads only what the program serves: the browser is told to refuse every other address, for the home and for each app.
 
 ## 5. Behaviour

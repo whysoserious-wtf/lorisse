@@ -24,15 +24,36 @@ struct App {
     talk: Talk,
 }
 
+/// What the root answers: the plain list, or the way to the app named the home.
+enum Root {
+    List(String),
+    App(String),
+}
+
 pub struct Site {
     door: Door,
-    home: String,
+    root: Root,
+    /// `/_lorisse/apps.json`: each app served, its name and its title.
+    list: String,
     apps: Vec<App>,
+}
+
+/// A home named at the start must be an app served; else the line to print before stopping.
+pub fn check_home(home: &str, found: &[Found]) -> Result<(), String> {
+    let mut why = String::new();
+    for one in found {
+        match one {
+            Found::Served(app) if app.name == home => return Ok(()),
+            Found::LeftOut { name, why: reason } if name == home => why = format!(" (left out: {reason})"),
+            _ => {}
+        }
+    }
+    Err(format!("lorisse-page: --home names {}, which is not an app served from this folder{why}", printable(home)))
 }
 
 impl Site {
     /// The apps found, each said in one printed line: served, or left out and why.
-    pub fn new(door: Door, title: &str, found: Vec<Found>) -> Site {
+    pub fn new(door: Door, title: &str, home: Option<String>, found: Vec<Found>) -> Site {
         let mut apps = Vec::new();
         let mut listed = Vec::new();
         for one in found {
@@ -49,7 +70,11 @@ impl Site {
                 }
             }
         }
-        Site { door, home: home(title, &listed), apps }
+        let root = match home {
+            Some(name) => Root::App(name),
+            None => Root::List(list_page(title, &listed)),
+        };
+        Site { door, root, list: apps_json(&listed), apps }
     }
 
     pub fn takes_a_sound(&self, request: &Request) -> bool {
@@ -65,7 +90,8 @@ impl Site {
             return not_found();
         }
         match (method, path) {
-            ("GET", "/") => return shown("text/html; charset=utf-8", self.home.as_bytes().to_vec()),
+            ("GET", "/") => return self.root(),
+            ("GET", "/_lorisse/apps.json") => return shown("application/json", self.list.as_bytes().to_vec()),
             ("GET", "/_lorisse/talk.js") => return shown("text/javascript; charset=utf-8", TALK_SCRIPT.into()),
             ("GET", "/_lorisse/talk.css") => return shown("text/css; charset=utf-8", TALK_STYLE.into()),
             _ => {}
@@ -89,6 +115,17 @@ impl Site {
                 None => file(&app.folder.join("view"), rest),
             },
             _ => not_found(),
+        }
+    }
+
+    /// The home app is reached by a redirect, so its view's relative paths stay right.
+    fn root(&self) -> Reply {
+        match &self.root {
+            Root::List(page) => shown("text/html; charset=utf-8", page.as_bytes().to_vec()),
+            Root::App(name) => {
+                let headers = vec![("Location", format!("/{name}/"))];
+                Reply { status: 302, kind: "text/plain; charset=utf-8", headers, body: format!("/{name}/").into_bytes() }
+            }
         }
     }
 
@@ -137,8 +174,34 @@ fn file(root: &Path, rest: &str) -> Reply {
     }
 }
 
-/// The home: a plain list of links, one an app, its title as the text.
-fn home(title: &str, apps: &[(String, String)]) -> String {
+/// `[{"name":"…","title":"…"}, …]`, in the order of the names, nothing else.
+fn apps_json(apps: &[(String, String)]) -> String {
+    let one: Vec<String> = apps
+        .iter()
+        .map(|(name, title)| format!("{{\"name\":{},\"title\":{}}}", json_string(name), json_string(title)))
+        .collect();
+    format!("[{}]", one.join(","))
+}
+
+/// A JSON string; `<`, `>` and `&` written as escapes too, so it is never read as HTML.
+fn json_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 || matches!(c, '<' | '>' | '&' | '\u{2028}' | '\u{2029}') => {
+                out.push_str(&format!("\\u{:04x}", c as u32))
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The plain home: a list of links, one an app, its title as the text.
+fn list_page(title: &str, apps: &[(String, String)]) -> String {
     let title = escape(title);
     let mut list = String::new();
     for (name, app_title) in apps {
@@ -159,10 +222,20 @@ mod tests {
 
     #[test]
     fn the_home_lists_titles_as_text_or_says_there_is_none() {
-        let page = home("Mes <apps>", &[("cave".into(), "La <b>cave</b>".into())]);
+        let page = list_page("Mes <apps>", &[("cave".into(), "La <b>cave</b>".into())]);
         assert!(page.contains("<a href=\"/cave/\">La &lt;b&gt;cave&lt;/b&gt;</a>"));
         assert!(page.contains("<h1>Mes &lt;apps&gt;</h1>"));
-        assert!(home("t", &[]).contains("No app yet."));
+        assert!(list_page("t", &[]).contains("No app yet."));
+    }
+
+    #[test]
+    fn the_list_of_apps_is_json_with_its_strings_escaped() {
+        let apps = [("cave".into(), "La \"cave\" <b>\\\n".into()), ("notes".into(), "Notes".into())];
+        assert_eq!(
+            apps_json(&apps),
+            "[{\"name\":\"cave\",\"title\":\"La \\\"cave\\\" \\u003cb\\u003e\\\\\\u000a\"},{\"name\":\"notes\",\"title\":\"Notes\"}]"
+        );
+        assert_eq!(apps_json(&[]), "[]");
     }
 
     #[test]
