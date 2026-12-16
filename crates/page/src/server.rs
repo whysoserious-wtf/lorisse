@@ -2,7 +2,8 @@
 
 use crate::ask::{self, Outcome};
 use crate::http::{self, Fault, Reply, Request};
-use crate::options::{host_of, origin, Options};
+use crate::options::{host_of, origin, Options, Serve};
+use crate::apps::{declaration, site};
 use crate::random;
 use std::collections::HashSet;
 use std::io::Write;
@@ -31,21 +32,52 @@ const VOICE_SCRIPT: &str = include_str!("voice.js");
 const PAGE_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
      connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-struct State {
-    script: PathBuf,
-    seconds: u64,
-    token: String,
-    page: String,
-    conversations: Mutex<HashSet<String>>,
-    busy: AtomicBool,
+/// Where a request may come from.
+pub struct Door {
     /// From `--origin`; empty: the page's own origin, read from `Host`.
     origins: Vec<String>,
     /// The address bound, as a `Host` header names it.
     listening: String,
-    /// From `--hear`; none: no voice, `/hear` not found.
-    hear: Option<PathBuf>,
+}
+
+/// What one page, or one app, speaks with: its scripts, its token, its turns.
+pub struct Talk {
+    /// None: no line, `/say` or `/ask` not found.
+    pub script: Option<PathBuf>,
+    seconds: u64,
+    pub token: String,
+    conversations: Mutex<HashSet<String>>,
+    busy: AtomicBool,
+    /// None: no voice, `/hear` not found.
+    pub hear: Option<PathBuf>,
     hear_seconds: u64,
     hearing: AtomicBool,
+}
+
+impl Talk {
+    pub fn new(script: Option<PathBuf>, seconds: u64, hear: Option<PathBuf>, hear_seconds: u64) -> Talk {
+        Talk {
+            script,
+            seconds,
+            token: random::token(),
+            conversations: Mutex::new(HashSet::new()),
+            busy: AtomicBool::new(false),
+            hear,
+            hear_seconds,
+            hearing: AtomicBool::new(false),
+        }
+    }
+}
+
+struct State {
+    talk: Talk,
+    door: Door,
+    page: String,
+}
+
+enum Served {
+    One(State),
+    Apps(site::Site),
 }
 
 /// The page, with the voice's parts only when there is a hearing script.
@@ -64,41 +96,45 @@ pub fn run(options: Options) -> Result<(), String> {
     let listener = TcpListener::bind(&options.listen)
         .map_err(|e| format!("lorisse-page: cannot listen on {}: {e}", options.listen))?;
     let address = listener.local_addr().map_err(|e| format!("lorisse-page: {e}"))?;
-    let token = random::token();
-    let page = render(&options.title, &token, options.hear.is_some());
-    let state = Arc::new(State {
-        script: options.ask,
-        seconds: options.seconds,
-        token,
-        page,
-        conversations: Mutex::new(HashSet::new()),
-        busy: AtomicBool::new(false),
-        origins: options.origins,
-        listening: address.to_string(),
-        hear: options.hear,
-        hear_seconds: options.hear_seconds,
-        hearing: AtomicBool::new(false),
-    });
+    let door = Door { origins: options.origins, listening: address.to_string() };
+    let served = match options.serve {
+        Serve::Apps(folder) => {
+            let found = declaration::load(&folder, options.seconds, options.hear_seconds)?;
+            Served::Apps(site::Site::new(door, &options.title, found))
+        }
+        Serve::One(script) => {
+            let talk = Talk::new(Some(script), options.seconds, options.hear, options.hear_seconds);
+            let page = render(&options.title, &talk.token, talk.hear.is_some());
+            Served::One(State { talk, door, page })
+        }
+    };
     print_line(&format!("listening on http://{address}"));
+    let served = Arc::new(served);
     for connection in listener.incoming() {
         let Ok(stream) = connection else { continue };
-        let state = Arc::clone(&state);
-        thread::spawn(move || serve(stream, &state));
+        let served = Arc::clone(&served);
+        thread::spawn(move || serve(stream, &served));
     }
     Ok(())
 }
 
 /// Prints one line; a closed output is no reason to stop.
-fn print_line(line: &str) {
+pub fn print_line(line: &str) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{line}");
     let _ = out.flush();
 }
 
-fn serve(mut stream: TcpStream, state: &State) {
+fn serve(mut stream: TcpStream, served: &Served) {
     let _ = stream.set_write_timeout(Some(WRITE_LIMIT));
     let body_rule = |request: &Request| {
-        if state.hear.is_some() && request.method == "POST" && route_path(request) == "/hear" {
+        let sound = match served {
+            Served::One(state) => {
+                state.talk.hear.is_some() && request.method == "POST" && route_path(request) == "/hear"
+            }
+            Served::Apps(site) => site.takes_a_sound(request),
+        };
+        if sound {
             (MAX_SOUND, SOUND_READ_LIMIT)
         } else {
             (MAX_BODY, READ_LIMIT)
@@ -106,7 +142,10 @@ fn serve(mut stream: TcpStream, state: &State) {
     };
     let (what, reply) = match http::read_request(&mut stream, READ_LIMIT, body_rule) {
         Ok(request) => {
-            let reply = route(&request, state);
+            let reply = match served {
+                Served::One(state) => route(&request, state),
+                Served::Apps(site) => site.route(&request),
+            };
             (format!("{} {}", request.method, printable(&request.path)), reply)
         }
         Err(Fault::Malformed) => ("-".to_string(), Reply::text(400, "This request cannot be read.")),
@@ -119,22 +158,26 @@ fn serve(mut stream: TcpStream, state: &State) {
 }
 
 /// The path as printed: printable ASCII only, cut short.
-fn printable(path: &str) -> String {
+pub fn printable(path: &str) -> String {
     path.chars().filter(|c| c.is_ascii_graphic()).take(100).collect()
 }
 
-fn route_path(request: &Request) -> &str {
+pub fn route_path(request: &Request) -> &str {
     request.path.split('?').next().unwrap_or("")
 }
 
 fn route(request: &Request, state: &State) -> Reply {
     match (request.method.as_str(), route_path(request)) {
-        ("GET", "/") if served_under_its_name(request, state) => page(state),
-        ("POST", "/new") => new_conversation(request, state),
-        ("POST", "/say") => say(request, state),
-        ("POST", "/hear") if state.hear.is_some() => hear(request, state),
-        _ => Reply::text(404, "Not found."),
+        ("GET", "/") if state.door.served_under_its_name(request) => page(state),
+        ("POST", "/new") => new_conversation(request, &state.talk, &state.door),
+        ("POST", "/say") => say(request, &state.talk, &state.door),
+        ("POST", "/hear") if state.talk.hear.is_some() => hear(request, &state.talk, &state.door),
+        _ => not_found(),
     }
+}
+
+pub fn not_found() -> Reply {
+    Reply::text(404, "Not found.")
 }
 
 fn page(state: &State) -> Reply {
@@ -145,53 +188,59 @@ fn page(state: &State) -> Reply {
             ("Content-Security-Policy", PAGE_POLICY.to_string()),
             ("Referrer-Policy", "no-referrer".to_string()),
         ],
-        body: state.page.clone().into_bytes(),
+        body: state.page.as_bytes().to_vec(),
     }
 }
 
-/// With `--origin` given, the page is served only under the name of an allowed
-/// origin, or under the address bound, so a page reached by another name never gets the token.
-fn served_under_its_name(request: &Request, state: &State) -> bool {
-    if state.origins.is_empty() {
-        return true;
-    }
-    let named = request.header("x-forwarded-host").or(request.header("host")).unwrap_or("");
-    let named = named.split(',').next().unwrap_or("").trim();
-    if named.is_empty() {
-        return false;
-    }
-    let host = host_of(named).to_ascii_lowercase();
-    named.eq_ignore_ascii_case(&state.listening) || state.origins.iter().any(|o| host_of(o) == host)
-}
-
-/// The token of the page it served, and the page's origin: with `--origin`,
-/// one of those, always sent; without, the request's own `Host`, when sent.
-fn from_the_page(request: &Request, state: &State) -> bool {
-    let token = request.header(TOKEN_HEADER).is_some_and(|t| same(t.as_bytes(), state.token.as_bytes()));
-    let allowed = if state.origins.is_empty() {
-        match (request.header("origin"), request.header("host")) {
-            (None, _) => true,
-            (Some(origin), Some(host)) => origin == format!("http://{host}") || origin == format!("https://{host}"),
-            (Some(_), None) => false,
+impl Door {
+    /// With `--origin` given, a page is served only under the name of an allowed
+    /// origin, or under the address bound, so a page reached by another name never gets a token.
+    pub fn served_under_its_name(&self, request: &Request) -> bool {
+        if self.origins.is_empty() {
+            return true;
         }
-    } else {
-        request.header("origin").is_some_and(|given| state.origins.contains(&origin(given)))
-    };
-    token && allowed
+        let named = request.header("x-forwarded-host").or(request.header("host")).unwrap_or("");
+        let named = named.split(',').next().unwrap_or("").trim();
+        if named.is_empty() {
+            return false;
+        }
+        let host = host_of(named).to_ascii_lowercase();
+        named.eq_ignore_ascii_case(&self.listening) || self.origins.iter().any(|o| host_of(o) == host)
+    }
+
+    /// An origin a request says it comes from: with `--origin`, one of those,
+    /// always given; without, the request's own `Host`, when given.
+    pub fn allows(&self, given: Option<&str>, request: &Request) -> bool {
+        if self.origins.is_empty() {
+            match (given, request.header("host")) {
+                (None, _) => true,
+                (Some(origin), Some(host)) => origin == format!("http://{host}") || origin == format!("https://{host}"),
+                (Some(_), None) => false,
+            }
+        } else {
+            given.is_some_and(|given| self.origins.contains(&origin(given)))
+        }
+    }
 }
 
-fn same(a: &[u8], b: &[u8]) -> bool {
+/// The token of the page it served, and the page's origin.
+fn from_the_page(request: &Request, talk: &Talk, door: &Door) -> bool {
+    let token = request.header(TOKEN_HEADER).is_some_and(|t| same(t.as_bytes(), talk.token.as_bytes()));
+    token && door.allows(request.header("origin"), request)
+}
+
+pub fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 const NOT_FROM_THE_PAGE: &str = "Refused: this request does not come from the page.";
 
-fn new_conversation(request: &Request, state: &State) -> Reply {
-    if !from_the_page(request, state) {
+pub fn new_conversation(request: &Request, talk: &Talk, door: &Door) -> Reply {
+    if !from_the_page(request, talk, door) {
         return Reply::text(403, NOT_FROM_THE_PAGE);
     }
     let id = random::uuid();
-    match state.conversations.lock() {
+    match talk.conversations.lock() {
         Ok(mut made) => {
             made.insert(id.clone());
             Reply::text(200, id)
@@ -209,12 +258,15 @@ impl Drop for Turn<'_> {
     }
 }
 
-fn say(request: &Request, state: &State) -> Reply {
-    if !from_the_page(request, state) {
+pub fn say(request: &Request, talk: &Talk, door: &Door) -> Reply {
+    let Some(script) = &talk.script else {
+        return not_found();
+    };
+    if !from_the_page(request, talk, door) {
         return Reply::text(403, NOT_FROM_THE_PAGE);
     }
     let id = request.header("x-conversation").unwrap_or("");
-    let known = state.conversations.lock().map(|made| made.contains(id)).unwrap_or(false);
+    let known = talk.conversations.lock().map(|made| made.contains(id)).unwrap_or(false);
     if !known {
         return Reply::text(403, "Refused: this conversation was not made by this program.");
     }
@@ -229,17 +281,17 @@ fn say(request: &Request, state: &State) -> Reply {
     if sentence.trim().is_empty() {
         return Reply::text(400, "An empty sentence: nothing was run.");
     }
-    if state.busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+    if talk.busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         return Reply::text(409, "Wait: the agent is still answering the last sentence.");
     }
-    let _turn = Turn(&state.busy);
+    let _turn = Turn(&talk.busy);
     let word = if first { "new" } else { "continue" };
-    match ask::run(&state.script, &[word, id], sentence.as_bytes(), Duration::from_secs(state.seconds)) {
+    match ask::run(script, &[word, id], sentence.as_bytes(), Duration::from_secs(talk.seconds)) {
         Outcome::Answer(answer) => Reply::text(200, answer),
         Outcome::Failed(_) => Reply::text(502, "The agent failed on this sentence."),
         Outcome::NotStarted => Reply::text(502, "The agent could not be started."),
         Outcome::TimedOut => {
-            Reply::text(504, format!("The agent took longer than {} seconds and was stopped.", state.seconds))
+            Reply::text(504, format!("The agent took longer than {} seconds and was stopped.", talk.seconds))
         }
     }
 }
@@ -247,33 +299,33 @@ fn say(request: &Request, state: &State) -> Reply {
 /// The hearing script's code for a voice that is not the person's.
 const ANOTHER_VOICE: i32 = 3;
 
-fn hear(request: &Request, state: &State) -> Reply {
-    let Some(script) = &state.hear else {
-        return Reply::text(404, "Not found.");
+pub fn hear(request: &Request, talk: &Talk, door: &Door) -> Reply {
+    let Some(script) = &talk.hear else {
+        return not_found();
     };
-    if !from_the_page(request, state) {
+    if !from_the_page(request, talk, door) {
         return Reply::text(403, NOT_FROM_THE_PAGE);
     }
     if request.body.is_empty() {
         return Reply::text(400, "An empty sound: nothing was run.");
     }
-    if state.hearing.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+    if talk.hearing.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         return Reply::text(409, "Wait: the last sound is still being heard.");
     }
-    let _turn = Turn(&state.hearing);
-    match ask::run(script, &[], &request.body, Duration::from_secs(state.hear_seconds)) {
+    let _turn = Turn(&talk.hearing);
+    match ask::run(script, &[], &request.body, Duration::from_secs(talk.hear_seconds)) {
         Outcome::Answer(text) => Reply::text(200, text),
         Outcome::Failed(Some(ANOTHER_VOICE)) => Reply::text(422, "Another voice: nothing written."),
         Outcome::Failed(_) => Reply::text(502, "The hearing failed on this sound."),
         Outcome::NotStarted => Reply::text(502, "The hearing could not be started."),
         Outcome::TimedOut => {
-            Reply::text(504, format!("The hearing took longer than {} seconds and was stopped.", state.hear_seconds))
+            Reply::text(504, format!("The hearing took longer than {} seconds and was stopped.", talk.hear_seconds))
         }
     }
 }
 
 /// The title as HTML text.
-fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {

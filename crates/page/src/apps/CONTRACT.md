@@ -1,0 +1,56 @@
+# apps — contract
+
+> written by Lorisse 2026-12-16 · reviewed by the owner: not yet
+
+Human file; format: `docs/contract_spec.md`. Stage design: the clause ids may still change. Built on the owner's go of 2026-12-16: his apps run on his own server, each a folder.
+
+## 1. Role
+
+The part of the page's program that serves every app of a folder, each under its own name, and a home that lists them.
+
+## 2. Does and does not
+
+- Serves each app's view and its data as files, and a home with one link an app.
+- Gives a view the line to write in, the conversation and the voice, by one script the view includes.
+- Runs, for an app, the scripts that app's own declaration names.
+
+Does not:
+
+- Take a sentence to a script, time it, or hear a sound → `page`, whose clauses on a sentence, on where it answers and on the voice hold for each app.
+- Write an app's data → whoever the app's owner starts for that, never this program.
+- Know what an app's scripts start, nor what that may reach → the scripts, checked where the app is installed.
+
+## 3. Depends on
+
+`page`. Nothing else from the repository, and no library.
+
+## 4. Several apps
+
+We want one program to serve every app of a folder: each its own view, its own data and its own scripts, and a home that lists them. An app is a folder; adding one adds no program.
+
+- **C-4.1** Started with a folder of apps instead of one script, the program serves each app of that folder under the app's own name, and at the root a home that lists the apps by their titles, and nothing else. A folder is an app when it holds its declaration; any other folder is not served.
+- **C-4.2** An app's view is its own files, served as they are, and only the files of its view: a path that leaves it is refused. Its data are served the same way, to read only: the program never writes them, and always gives them as they are now.
+- **C-4.3** A view gets the line to write in, the conversation and the voice by including one script the program serves. The app then takes a sentence and a sound as `page` says, with the scripts its own declaration names and those of no other app. An app whose declaration names no script has no line, and one that names no script to hear has no button.
+- **C-4.4** A sentence or a sound for an app is taken only from that app's own view: the page of another app, or the home, cannot speak to it. A conversation belongs to the app that opened it.
+- **C-4.5** One sentence at a time for each app: an app that is answering does not hold another back.
+- **C-4.6** The declarations are read once, at the start. An app whose declaration cannot be read, or names a script that is not there, is left out, and the program says which and why when it starts; the other apps are served.
+- **C-4.7** A view loads only what the program serves: the browser is told to refuse every other address, for the home and for each app.
+
+## 5. Behaviour
+
+| Situation | Reaction |
+|---|---|
+| a folder of apps and a script both named at the start | the program does not start, and says to choose |
+| a folder of apps with no app in it | the program starts; the home says there is none |
+| an app's declaration that cannot be read | that app is left out, named at the start; the others are served |
+| a path that leaves an app's view or its data | the answer for a thing that is not there |
+| a sentence for an app sent from another app's page | refused; nothing is run |
+
+## 6. Wanted, not promised yet
+
+- the tokens of each sentence, by app, kept where the owner can read them
+- a file or a photograph sent from a view
+
+## 7. Non-goals
+
+- writing an app's view or its data: the program serves, others write
