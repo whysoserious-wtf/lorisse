@@ -78,6 +78,7 @@ We want the person to speak instead of typing, with one large button, and to see
 ## 9. Wanted, not promised yet
 
 - the answer shown as it comes
+- a guess that hears only what is new: today each guess hears the whole sound again, three seconds a guess past thirty seconds of talk (the owner's word of 2026-12-16: "optimiser, on ne réécoute pas tout")
 - a part of the page the script can draw in
 
 ## 10. Non-goals
