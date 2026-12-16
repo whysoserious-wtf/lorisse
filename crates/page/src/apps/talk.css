@@ -58,6 +58,14 @@
 #lorisse-talk .lt-heard { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; background: var(--lt-bg); border: 1px solid var(--cb-orange); border-radius: 12px; padding: .5rem .7rem; min-height: 3rem; max-height: 33vh; max-height: calc(var(--lt-visible, 100vh) / 3); outline: none; cursor: text; }
 #lorisse-talk .lt-heard[hidden], #lorisse-talk textarea[hidden] { display: none; }
 #lorisse-talk .lt-guess { color: var(--lt-muted); font-style: italic; }
+#lorisse-talk .lt-listening { color: var(--lt-muted); }
+#lorisse-talk .lt-listening[hidden] { display: none; }
+/* The caret while she listens blinks even with less motion asked: it says she hears. */
+#lorisse-talk .lt-caret { display: inline-block; width: 2px; height: 1.1em; margin-left: 1px; vertical-align: text-bottom; background: var(--cb-orange); animation: lt-blink 1s steps(1) infinite; }
+/* The events, for the owner, in place of the answer; a touch closes them. */
+#lorisse-talk .lt-events { max-height: 9em; overflow-y: auto; font: 13px/1.5 ui-monospace, Consolas, monospace; color: var(--cb-ink-2); cursor: pointer; }
+#lorisse-talk .lt-events p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lorisse-talk .lt-events[hidden] { display: none; }
 
 /* Her face: the eye to touch, and under it the short line of her state. */
 #lorisse-talk .lt-face { display: grid; justify-items: center; gap: 2px; }
@@ -65,7 +73,7 @@
 #lorisse-talk .lt-eye-still { cursor: default; }
 #lorisse-talk .lt-eye:focus-visible .cb-eye { outline: 2px solid var(--cb-blue); outline-offset: 4px; }
 #lorisse-talk .lt-eye:disabled { opacity: 1; cursor: default; }
-#lorisse-talk .lt-state { margin: 0; min-height: 1.5em; color: var(--cb-ink-3); font-size: 12px; text-align: center; white-space: nowrap; }
+#lorisse-talk .lt-state { margin: 0; min-height: 1.5em; color: var(--cb-ink-3); font-size: 12px; text-align: center; white-space: nowrap; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
 /* Her eye, as on lorisse.ai and in the mock-up. */
 #lorisse-talk .cb-eye { position: relative; display: block; width: 72px; height: 72px; border-radius: 50%; }

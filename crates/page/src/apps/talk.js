@@ -15,9 +15,33 @@ const ORANGE = "var(--cb-orange)";
 const PINK = "var(--cb-pink)";
 const GREEN = "var(--cb-green)";
 
+const NO_ANSWER = "Je n'ai pas eu de réponse : rien n'est parti.";
+const EVENTS_KEPT = 20;
+const PRESS_MILLISECONDS = 2000;
+const HEAR_MARGIN_MILLISECONDS = 5000;
+const HEAR_DEFAULT_MILLISECONDS = 35000;
+
 function ready(then) {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", then);
   else then();
+}
+
+// A wait given up at its time: the promise races a timer, which throws GAVE_UP.
+const GAVE_UP = new Error("no answer in time");
+function within(promise, most) {
+  let timer = null;
+  const late = new Promise((_, refuse) => {
+    timer = setTimeout(() => refuse(GAVE_UP), most);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+// The part's last events, in memory only, gone at reload: a time and a kind,
+// never a word said or heard.
+const events = [];
+function note(what) {
+  events.push(new Date().toTimeString().slice(0, 8) + " " + what);
+  if (events.length > EVENTS_KEPT) events.shift();
 }
 
 fetch(base + "/_talk", asked)
@@ -41,8 +65,10 @@ function slowed() {
 // The one writing step, for an answer and for what she heard: two letters every
 // 24 ms, whole at once with less motion asked. A new text that starts like the one
 // written goes on from the letters already there; one that differs goes back to the
-// first letter that differs. `paint` only sets text: no layout is read in the loop.
-function writer(paint) {
+// first letter that differs; a steady writer (what she heard) never goes back: what
+// changed inside the letters shown is put at once, only the new ones are written.
+// `paint` only sets text: no layout is read in the loop.
+function writer(paint, steady) {
   let goal = [];
   let shown = 0;
   let timer = null;
@@ -62,10 +88,12 @@ function writer(paint) {
   return {
     to(text, then) {
       const letters = Array.from(text);
+      const before = shown;
       let same = 0;
       while (same < shown && same < letters.length && letters[same] === goal[same]) same++;
       goal = letters;
       shown = same;
+      if (steady) shown = Math.min(before, letters.length);
       done = then || null;
       if (slowed() || shown >= goal.length) {
         shown = goal.length;
@@ -187,6 +215,64 @@ function herFace(quarters, stateLine, hears) {
   return { look, listen };
 }
 
+// A word as hearings are compared: without case, without the punctuation at its ends.
+function wordOf(word) {
+  return word.toLowerCase().replace(/^\p{P}+|\p{P}+$/gu, "");
+}
+
+function sameWord(a, b) {
+  return a !== undefined && b !== undefined && wordOf(a) === wordOf(b);
+}
+
+// Hearings merged by words (C-4.13), pure: the settled words, the common beginning of
+// the last two hearings, stay, but one that two hearings in a row give otherwise is
+// replaced in place; after them, the newest hearing's words, unless it has fewer
+// words than shown: then what is shown stays. The stop's hearing does not come here.
+function mergeHearing(state, text) {
+  const heard = text.split(/\s+/).filter((word) => word !== "");
+  const before = state.previous;
+  const words = state.words.slice();
+  for (let i = 0; i < state.settled; i++) {
+    if (!sameWord(heard[i], words[i]) && sameWord(heard[i], before[i])) words[i] = heard[i];
+  }
+  let common = 0;
+  while (sameWord(before[common], heard[common])) common++;
+  for (let i = state.settled; i < common; i++) {
+    if (!sameWord(words[i], heard[i])) words[i] = heard[i];
+  }
+  const settled = Math.max(state.settled, common);
+  if (heard.length >= words.length) words.splice(settled, words.length - settled, ...heard.slice(settled));
+  return { words, settled, previous: heard };
+}
+
+const MERGE_CASES = [
+  ["je veux", "je veux", "je veux un verre", "je veux un verre", "je veux un verre de vin", "je veux un verre de vin"],
+  ["je veux un verre de", "je veux un verre de", "je veux un", "je veux un verre de", "je veux un verre de blanc", "je veux un verre de blanc"],
+  ["le vin rouge", "le vin rouge", "le vin rouge est", "le vin rouge est", "le vain rouge est bon", "le vin rouge est bon", "le vain rouge est bon", "le vain rouge est bon"],
+  ["Bonjour, Lorisse", "Bonjour, Lorisse", "bonjour Lorisse.", "Bonjour, Lorisse", "bonjour lorisse ça va", "Bonjour, Lorisse ça va"],
+  ["un deux trois", "un deux trois", "un deux", "un deux trois", "un deux quatre", "un deux quatre"],
+];
+
+// The cases above, run by whoever can run the script: the number that hold.
+function mergeChecks() {
+  let held = 0;
+  for (const steps of MERGE_CASES) {
+    let state = { words: [], settled: 0, previous: [] };
+    let all = true;
+    for (let k = 0; k < steps.length; k += 2) {
+      state = mergeHearing(state, steps[k]);
+      if (state.words.join(" ") !== steps[k + 1]) all = false;
+    }
+    if (all) held++;
+  }
+  return held + "/" + MERGE_CASES.length;
+}
+
+function hearingMost(talk) {
+  const seconds = Number(talk.hear_seconds);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 + HEAR_MARGIN_MILLISECONDS : HEAR_DEFAULT_MILLISECONDS;
+}
+
 function build(talk) {
   const style = document.createElement("link");
   style.rel = "stylesheet";
@@ -219,6 +305,9 @@ function build(talk) {
   const face = herFace(quarters, stateLine, hears);
   const main = made("div", "lt-main");
   main.appendChild(last);
+  const eventsBox = made("div", "lt-events");
+  eventsBox.hidden = true;
+  main.appendChild(eventsBox);
   const now = made("div", "lt-now");
   now.append(faceBox, main);
   const footer = made("footer");
@@ -319,6 +408,7 @@ function build(talk) {
   // The last sentence on one line and the last answer, or the whole conversation.
   function setOpen(on) {
     open = on;
+    eventsBox.hidden = true;
     log.hidden = !on;
     last.hidden = on;
     allButton.setAttribute("aria-expanded", on ? "true" : "false");
@@ -400,11 +490,13 @@ function build(talk) {
     newButton.disabled = on;
   }
 
-  function post(path, body, headers) {
+  // A request of the recording gives its AbortController's signal, to be given up.
+  function post(path, body, headers, signal) {
     return fetch(base + path, Object.assign({
       method: "POST",
       headers: Object.assign({ "X-Page-Token": talk.token }, headers || {}),
       body: body,
+      signal: signal,
     }, asked));
   }
 
@@ -435,12 +527,15 @@ function build(talk) {
       show("mine", sentence);
       face.look("thinking");
       left = true;
+      note("sentence sent");
+      const began = Date.now();
       const reply = await post("/ask", sentence, {
         "Content-Type": "text/plain; charset=utf-8",
         "X-Conversation": conversation,
         "X-First": first ? "yes" : "no",
       });
       const text = await reply.text();
+      note("answer received " + reply.status + " in " + (Date.now() - began) + " ms");
       if (reply.status === 200 || reply.status === 502 || reply.status === 504) first = false;
       if (reply.ok) show("answer", text);
       else show("failed", text.trim());
@@ -500,32 +595,79 @@ function build(talk) {
   lastAnswer.addEventListener("click", () => finishWriting(true));
   lastAnswer.addEventListener("scroll", fitLast);
   log.addEventListener("click", () => finishWriting(true));
-  if (hears) ears = voice(eye, voiceLine, field, post, face, fitField);
+
+  // For the owner: a long press of two seconds on her state line shows the part's
+  // last events in place of the answer; a touch on them closes them.
+  let pressTimer = null;
+  function showEvents() {
+    const lines = events.length === 0 ? ["—"] : events;
+    eventsBox.replaceChildren(...lines.map((line) => made("p", "", line)));
+    eventsBox.hidden = false;
+    last.hidden = true;
+    log.hidden = true;
+  }
+  function pressEnds() {
+    clearTimeout(pressTimer);
+    pressTimer = null;
+  }
+  stateLine.addEventListener("pointerdown", () => {
+    pressEnds();
+    pressTimer = setTimeout(showEvents, PRESS_MILLISECONDS);
+  });
+  for (const end of ["pointerup", "pointerleave", "pointercancel"]) stateLine.addEventListener(end, pressEnds);
+  stateLine.addEventListener("contextmenu", (event) => event.preventDefault());
+  eventsBox.addEventListener("click", () => {
+    eventsBox.hidden = true;
+    eventsBox.replaceChildren();
+    setOpen(open);
+  });
+  if (hears) ears = voice(eye, voiceLine, field, post, face, fitField, hearingMost(talk));
 }
 
 // The voice: one touch on her eye records, the next stops; the sound goes to /hear
 // as a WAV of 16 kHz, one channel, 16 bits; the text comes back into the field, never
 // sent by itself (Send while she listens is his gesture). While it records, the sound so far goes to the same /hear now and then, and
 // its text writes itself after the field's own as a guess, which the stop replaces.
-function voice(eyeButton, voiceLine, field, post, face, fitField) {
+function voice(eyeButton, voiceLine, field, post, face, fitField, hearMost) {
   const MOST_MILLISECONDS = 60000;
   const GUESS_EVERY_MILLISECONDS = 1500;
   const GUESS_LEAST_SECONDS = 1;
+  const CLOSE_MILLISECONDS = 1000;
+  const GUESS_AT_STOP_MILLISECONDS = 3000;
+  const GUESS_MILLISECONDS = 8000;
+  const MICROPHONE_MILLISECONDS = 10000;
+  const RESAMPLE_MILLISECONDS = 5000;
   let recording = null;
   let voiceBusy = false;
   let guessing = null;
+  let guessAbort = null;
   let guessLeft = 0;
   let stopping = null;
   let hurry = false;
   let toLine = false;
+  let askedBy = "";
   let followingHeard = false;
+  let merged = { words: [], settled: 0, previous: [] };
+  let cut = 0;
   const heardLine = made("div", "lt-heard");
   heardLine.setAttribute("aria-live", "polite");
   heardLine.tabIndex = -1;
   heardLine.hidden = true;
   field.after(heardLine);
+  const settledText = document.createTextNode("");
   const guessText = document.createTextNode("");
-  const pen = writer((part) => { guessText.data = part; followHeard(); });
+  const waiting = made("span", "lt-listening");
+  const caret = made("span", "lt-caret");
+  caret.setAttribute("aria-hidden", "true");
+  const pen = writer((part) => { paintHeard(part); followHeard(); }, true);
+
+  // The settled words in the field's tone, the rest in the guess's lighter one;
+  // "j'écoute…" until a first letter is shown.
+  function paintHeard(part) {
+    settledText.data = part.slice(0, cut);
+    guessText.data = part.slice(cut);
+    waiting.hidden = part !== "";
+  }
 
   function followHeard() {
     if (followingHeard) return;
@@ -547,21 +689,32 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
     return heard === "" || field.value === "" ? heard : " " + heard;
   }
 
-  function showGuess(guess) {
+  // A hearing merged with what is shown, by words: the line only grows.
+  function showGuess(text) {
+    merged = mergeHearing(merged, text);
+    cut = merged.settled === 0 ? 0 : lead(merged.words.slice(0, merged.settled).join(" ")).length;
+    const guess = merged.words.join(" ");
     pen.to(lead(guess));
   }
 
-  // The field's own text, then the guess in its lighter tone, both as text, in a
-  // box of the field's height: a guess scrolls inside it, it never grows.
+  // The field's own text, then what she heard, all as text, in a box of the field's
+  // height: it scrolls inside it, it never grows. "j'écoute…" and the caret at once.
   function guessOn() {
     heardLine.style.height = field.offsetHeight + "px";
     field.readOnly = true;
     field.hidden = true;
     pen.stop();
+    merged = { words: [], settled: 0, previous: [] };
+    cut = 0;
+    settledText.data = "";
     guessText.data = "";
+    waiting.textContent = lead("j'écoute…");
+    waiting.hidden = false;
     const guessed = made("span", "lt-guess");
     guessed.appendChild(guessText);
-    heardLine.replaceChildren(made("span", "", field.value), guessed);
+    const settled = made("span");
+    settled.appendChild(settledText);
+    heardLine.replaceChildren(made("span", "", field.value), settled, guessed, waiting, caret);
     heardLine.hidden = false;
   }
 
@@ -598,58 +751,101 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
     });
   }
 
-  // A guess that fails says nothing and changes nothing (C-7.6).
+  // A guess that fails says nothing and changes nothing (C-7.6). Its request is
+  // given up after GUESS_MILLISECONDS; an answer after the stop is ignored.
   async function guessSound(samples, rate, mine) {
+    const control = new AbortController();
+    let timer = null;
+    let late = false;
+    guessAbort = control;
     try {
       const wav = await toWav(samples, rate);
       if (recording !== mine) return;
-      const reply = await post("/hear", wav, { "Content-Type": "audio/wav" });
+      timer = setTimeout(() => {
+        late = true;
+        control.abort();
+      }, GUESS_MILLISECONDS);
+      const began = Date.now();
+      note("guess sent");
+      const reply = await post("/hear", wav, { "Content-Type": "audio/wav" }, control.signal);
       const text = (await reply.text()).trim();
+      note("guess answered " + reply.status + " in " + (Date.now() - began) + " ms");
       if (reply.ok && text !== "" && recording === mine) showGuess(text);
     } catch (error) {
-      return;
+      if (late) note("wait given up: guess");
+    } finally {
+      clearTimeout(timer);
+      if (guessAbort === control) guessAbort = null;
     }
   }
 
+  // The microphone, asked at each recording, waited for at most its time; a stream
+  // given after that is stopped at once, so the device's light goes out.
+  function microphone() {
+    const asking = navigator.mediaDevices.getUserMedia({ audio: true });
+    return within(asking, MICROPHONE_MILLISECONDS).catch((error) => {
+      if (error === GAVE_UP) asking.then((stream) => stream.getTracks().forEach((track) => track.stop()), () => {});
+      throw error;
+    });
+  }
+
+  // At the stop, a guess in flight is waited for at most its time; then it is
+  // dropped: its request aborted, its answer, if it comes, ignored.
+  async function guessingEnds() {
+    try {
+      await within(guessing, GUESS_AT_STOP_MILLISECONDS);
+    } catch (error) {
+      note("wait given up: guess at the stop");
+      if (guessAbort !== null) guessAbort.abort();
+    }
+  }
+
+  // Whatever is thrown, the voice is free again at the end (the finally).
   async function startRecording() {
     voiceBusy = true;
     hurry = false;
     toLine = false;
-    let stream;
+    note("start");
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (error) {
+      let stream;
+      try {
+        stream = await microphone();
+      } catch (error) {
+        voiceBusy = false;
+        if (error === GAVE_UP) note("wait given up: microphone");
+        voiceSays(error === GAVE_UP ? NO_ANSWER : "The browser refuses the microphone: nothing recorded.", true);
+        face.look("rest");
+        return;
+      }
+      let context, source, processor;
+      try {
+        context = new AudioContext();
+        source = context.createMediaStreamSource(stream);
+        processor = context.createScriptProcessor(4096, 1, 1);
+      } catch (error) {
+        stream.getTracks().forEach((track) => track.stop());
+        if (context) context.close().catch(() => {});
+        voiceBusy = false;
+        voiceSays("The browser cannot record here: nothing recorded.", true);
+        face.look("rest");
+        return;
+      }
+      const chunks = [];
+      processor.onaudioprocess = (event) => chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+      source.connect(processor);
+      processor.connect(context.destination);
+      const timer = setTimeout(stop, MOST_MILLISECONDS);
+      const ticker = setInterval(guessNow, 250);
+      recording = { stream, context, source, processor, chunks, timer, ticker };
+      guessLeft = 0;
+      eyeButton.classList.add("recording");
+      eyeButton.setAttribute("aria-pressed", "true");
+      guessOn();
+      voiceSays("", false);
+      face.listen(true);
+    } finally {
       voiceBusy = false;
-      voiceSays("The browser refuses the microphone: nothing recorded.", true);
-      face.look("rest");
-      return;
     }
-    let context, source, processor;
-    try {
-      context = new AudioContext();
-      source = context.createMediaStreamSource(stream);
-      processor = context.createScriptProcessor(4096, 1, 1);
-    } catch (error) {
-      stream.getTracks().forEach((track) => track.stop());
-      voiceBusy = false;
-      voiceSays("The browser cannot record here: nothing recorded.", true);
-      face.look("rest");
-      return;
-    }
-    const chunks = [];
-    processor.onaudioprocess = (event) => chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
-    source.connect(processor);
-    processor.connect(context.destination);
-    const timer = setTimeout(stop, MOST_MILLISECONDS);
-    const ticker = setInterval(guessNow, 250);
-    recording = { stream, context, source, processor, chunks, timer, ticker };
-    guessLeft = 0;
-    voiceBusy = false;
-    eyeButton.classList.add("recording");
-    eyeButton.setAttribute("aria-pressed", "true");
-    guessOn();
-    voiceSays("", false);
-    face.listen(true);
   }
 
   // The recording is undone first, before anything can fail: its timers cleared,
@@ -666,23 +862,27 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
     eyeButton.classList.remove("recording");
     eyeButton.setAttribute("aria-pressed", "false");
     face.listen(false);
+    waiting.remove();
+    caret.remove();
     face.look("thinking");
     const rate = context.sampleRate;
     try {
       processor.disconnect();
       source.disconnect();
-      await context.close();
+      await within(context.close(), CLOSE_MILLISECONDS);
     } catch (error) {
-      // A context that will not close still leaves the sound to hear.
+      // A context that will not close, or not in its time, still leaves the sound to hear.
+      if (error === GAVE_UP) note("wait given up: close");
     }
-    if (guessing !== null) await guessing;
+    if (guessing !== null) await guessingEnds();
     const samples = joined(chunks);
     if (samples.length === 0) return given("", false);
     let wav;
     try {
-      wav = await toWav(samples, rate);
+      wav = await within(toWav(samples, rate), RESAMPLE_MILLISECONDS);
     } catch (error) {
-      return given("The page could not make the sound: nothing sent.", true);
+      if (error === GAVE_UP) note("wait given up: sound");
+      return given(error === GAVE_UP ? NO_ANSWER : "The page could not make the sound: nothing sent.", true);
     }
     return await hearSound(wav);
   }
@@ -697,6 +897,7 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
     source.connect(offline.destination);
     source.start();
     const heard = (await offline.startRendering()).getChannelData(0);
+    source.disconnect();
     const view = new DataView(new ArrayBuffer(44 + heard.length * 2));
     const word = (offset, text) => {
       for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
@@ -736,6 +937,7 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
   // it, every flag is back as before a recording, even when the stop broke.
   function stop() {
     if (stopping === null && recording !== null) {
+      note("stop asked by " + (askedBy || "the minute"));
       stopping = stopRecording()
         .catch(() => {
           eyeButton.disabled = false;
@@ -745,6 +947,9 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
           stopping = null;
           hurry = false;
           toLine = false;
+          askedBy = "";
+          voiceBusy = false;
+          eyeButton.disabled = false;
         });
     }
     return stopping === null ? Promise.resolve(false) : stopping;
@@ -753,6 +958,7 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
   // The text of the whole sound writes itself where the guess was, by the same
   // step as an answer; with Send waiting, it is put whole, for it leaves at once.
   function writeHeard(text) {
+    cut = 0;
     return new Promise((then) => {
       pen.to(lead(text), then);
       if (hurry) pen.whole();
@@ -761,12 +967,18 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
 
   // Then it lands in the field, and the promise is true; or the line says why
   // not, the field keeps what it held, and the promise is false.
+  // Given up after the app's own time for a hearing and a margin: the line says so.
   async function hearSound(wav) {
     eyeButton.disabled = true;
     let heard = false;
+    const control = new AbortController();
+    const timer = setTimeout(() => control.abort(), hearMost);
+    const began = Date.now();
     try {
-      const reply = await post("/hear", wav, { "Content-Type": "audio/wav" });
+      const reply = await post("/hear", wav, { "Content-Type": "audio/wav" }, control.signal);
       const text = (await reply.text()).trim();
+      clearTimeout(timer);
+      note("hearing answered " + reply.status + " in " + (Date.now() - began) + " ms");
       if (reply.ok) await writeHeard(text);
       guessOff();
       if (reply.ok) {
@@ -784,9 +996,11 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
       }
     } catch (error) {
       guessOff();
-      voiceSays("The page could not reach the program.", true);
+      if (control.signal.aborted) note("wait given up: hearing");
+      voiceSays(control.signal.aborted ? NO_ANSWER : "The page could not reach the program.", true);
       face.look("rest");
     } finally {
+      clearTimeout(timer);
       voiceBusy = false;
       eyeButton.disabled = false;
     }
@@ -799,6 +1013,7 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
   function stopToLine() {
     if (recording === null && stopping === null) return;
     toLine = true;
+    if (stopping === null) askedBy = "the line";
     stop();
   }
   heardLine.addEventListener("pointerdown", stopToLine);
@@ -807,8 +1022,10 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
   field.addEventListener("focus", stopToLine);
 
   eyeButton.addEventListener("click", () => {
+    askedBy = "her eye";
     if (recording !== null) stop();
     else if (!voiceBusy && stopping === null) startRecording();
+    if (stopping === null) askedBy = "";
   });
 
   return {
@@ -818,6 +1035,7 @@ function voice(eyeButton, voiceLine, field, post, face, fitField) {
     stopToSend() {
       hurry = true;
       pen.whole();
+      if (stopping === null) askedBy = "Send";
       return stop();
     },
   };
