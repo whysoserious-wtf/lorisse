@@ -45,6 +45,7 @@ mod run {
     use lorisse_voice::options::{self, Models, Serve, MOST_SECONDS, TEACH_SECONDS};
     use lorisse_voice::real::{self, Real};
     use lorisse_voice::server::{self, Learn, Log, Settings};
+    use lorisse_voice::tone::Tone;
     use lorisse_voice::{mic, voices, wav};
     use std::io::{self, BufRead, Write};
     use std::path::Path;
@@ -118,13 +119,17 @@ mod run {
             println!("nothing said");
             return Ok(());
         }
+        let came = sound.clone();
         let gain = wav::level(&mut sound);
         println!("brought to one level: gain x{gain:.1}");
         match engine.whose(&sound)? {
             Some((name, score)) => println!("voice: closest {name}, {score:.2}"),
             None => println!("voice: none taught"),
         }
-        println!("text: {}", engine.said(&wav::for_speech(&sound))?);
+        let text = engine.said(&wav::for_speech(&sound))?;
+        println!("text: {text}");
+        let tone = Tone::of(&came, text.trim().chars().count());
+        println!("said: {}, tone {} ms", tone.line(), tone.ms);
         Ok(())
     }
 }

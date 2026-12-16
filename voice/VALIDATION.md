@@ -1,6 +1,6 @@
 # voice — validation
 
-> written by Lorisse 2026-12-15, the row of C-4.5 2026-12-16 · reviewed by the owner: not yet
+> written by Lorisse 2026-12-15, the row of C-4.5 2026-12-16, the row of C-4.6 2026-12-16 · reviewed by the owner: not yet
 
 Human file; format: `docs/contract_spec.md`.
 
@@ -11,7 +11,13 @@ Human file; format: `docs/contract_spec.md`.
 This part is validated two ways:
 
 - **By the gate**: the service is started on a free port of the machine's own address with a fake engine that chooses a voice and a text by the sound's first sample; no model, no graphics card, no microphone is needed. Promise by promise, it is in the table at the end.
-- **By hand**: the steps come after Lorisse's try with the real models and the microphone; she writes them here. Learning a voice through a real device (C-5.4, the tablet's microphone) is the owner's own step by hand: the gate learns only from a sound made for it. So is the real effect of one level (C-4.5) on his tablet's quiet sounds: the gate shows the level reached, not the text and the score it brings.
+- **By hand**: the steps come after Lorisse's try with the real models and the microphone; she writes them here. Learning a voice through a real device (C-5.4, the tablet's microphone) is the owner's own step by hand: the gate learns only from a sound made for it. So is the real effect of one level (C-4.5) on his tablet's quiet sounds: the gate shows the level reached, not the text and the score it brings. So is how it was said (C-4.6) on his own voice: the gate measures tones and gaps made for it.
+
+## By hand: how it was said (C-4.6)
+
+1. **Do**: start `serve`, say one sentence slowly, then the same sentence fast, each sent as one sound. **See**: the second line of numbers has the higher `rate` and the lower `pause`. **Proves**: the rate and the pauses follow the speed of speech.
+2. **Do**: say a sentence in a low voice, then the same sentence higher. **See**: the second has the higher `pitch ... Hz`. **Proves**: the pitch follows the voice.
+3. **Do**: say a sentence softly, then the same sentence loud, the microphone where it was. **See**: the second has the higher `loud` (nearer 0 dB). **Proves**: the loudness is the sound's own, before the level.
 
 ## For the gate: one row a promise
 
@@ -23,6 +29,7 @@ For the gate, which checks that each promise of the contract has one row here, a
 | C-4.2 | the voice named with its score for two voices taught; a voice under the score said `unknown` with its score; the closest voice wins | 2 checks · output | after Lorisse's try |
 | C-4.3 | a second sound while one is heard: 409, one line, not heard; the next one after it answered | 1 check · output | — |
 | C-4.5 | a quiet sound and the same sound loud reach both hearings at the same peak, and the marker the fake reads survives; a very quiet one raised 20 times and no more; a sound under 1 % not raised and given to no engine; a voice learned from the sound at one level; the line of numbers keeps the sound's own peak and mean and says the gain; a sound under 1.1 s reaches the speech hearing at 1.1 s and the voice hearing at its own length; each refusal (another rate, two channels, 8 bits, cut, not a WAV, text, nothing, too long, too large, and while learning too short, silent, no print) prints after its request's line `refused:` and its reason, the bytes and the format found, exactly and in printable ASCII, and its answer starts with the same reason. Its real effect on his tablet's sounds is by hand | 10 checks · output | the owner's, through the tablet |
+| C-4.6 | a tone of 150 Hz read within 3 Hz with a range near nothing; two gaps of half a second read as two pauses and their part, and the rate over the speech left; a tenth of the level reads 20 dB lower at the same pitch; noise has no pitch; the five headers on a sound heard, a bare number or `-`, and on no refusal, silence or voice learned; the line holds them after the outcome with their own time, and nothing said; no word that names a mood anywhere in the part's code or pages; the numbers worked out on tones made for them | 11 checks · output | the owner's, by voice (above) |
 | C-4.4 | another rate, two channels, 8 bits, a cut WAV, not a WAV, text, nothing: 400, one line, nothing heard; longer than the time set: 413, one line, nothing heard, at the time set: answered; a body over 4 MiB: 413, nothing heard | 5 checks · input | — |
 | C-5.1 | a voice print kept as a name and numbers only and read back; a damaged line left aside; the names a voice may take. The phrase said at the microphone is by hand | 3 checks · writes | after Lorisse's try |
 | C-5.2 | started for one name: its voice gets text, another voice and an unknown one get 403, one line, no text; started for two names, both get text | 1 check · output | — |
