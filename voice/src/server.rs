@@ -4,6 +4,7 @@
 use crate::engine::Engine;
 use crate::http::{self, Fault, Reply, Request};
 use crate::options::TEACH_SECONDS;
+use crate::tone::Tone;
 use crate::voices;
 use crate::wav::{self, Found, Reason, RATE};
 use std::net::{TcpListener, TcpStream};
@@ -132,6 +133,8 @@ pub struct Numbers {
     pub voice_ms: u128,
     pub speech_ms: u128,
     pub chars: usize,
+    /// How it was said, for a sound heard (accepted or open) only.
+    pub tone: Option<Tone>,
 }
 
 impl Numbers {
@@ -140,13 +143,16 @@ impl Numbers {
         let square: f64 = sound.iter().map(|s| f64::from(*s) * f64::from(*s)).sum();
         let mean = if sound.is_empty() { 0.0 } else { (square / sound.len() as f64).sqrt() as f32 };
         let seconds = sound.len() as f32 / RATE as f32;
-        Numbers { seconds, peak, mean, gain: 1.0, score: None, outcome: "silence", voice_ms: 0, speech_ms: 0, chars: 0 }
+        let outcome = "silence";
+        Numbers { seconds, peak, mean, gain: 1.0, score: None, outcome, voice_ms: 0, speech_ms: 0, chars: 0, tone: None }
     }
 
     pub fn line(&self) -> String {
         let score = self.score.map_or_else(|| "-".to_string(), |s| format!("{s:.2}"));
+        let said = self.tone.as_ref().map_or_else(String::new, |t| format!(", {}", t.line()));
+        let took = self.tone.as_ref().map_or_else(String::new, |t| format!(", tone {} ms", t.ms));
         format!(
-            "sound {:.1} s, peak {:.2}, mean {:.2}, gain x{:.1}, score {score}, {}, voice {} ms, speech {} ms, {} chars",
+            "sound {:.1} s, peak {:.2}, mean {:.2}, gain x{:.1}, score {score}, {}{said}, voice {} ms, speech {} ms{took}, {} chars",
             self.seconds, self.peak, self.mean, self.gain, self.outcome, self.voice_ms, self.speech_ms, self.chars
         )
     }
@@ -184,6 +190,8 @@ fn hear(body: &[u8], state: &State) -> Answered {
     // Silence is told on the sound as it came; the numbers keep its own peak and mean.
     let silent = wav::is_silent(&sound);
     let mut numbers = Numbers::of(&sound);
+    // How it was said is measured on the sound as it came, kept before the level's gain.
+    let came = if silent { Vec::new() } else { sound.clone() };
     numbers.gain = wav::level(&mut sound);
     let mut learn = state.learn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(wanted) = learn.as_ref() {
@@ -220,14 +228,17 @@ fn hear(body: &[u8], state: &State) -> Answered {
     let started = Instant::now();
     let said = engine.said(&wav::for_speech(&sound));
     numbers.speech_ms = started.elapsed().as_millis();
-    let reply = match said {
+    let mut reply = match said {
         Ok(text) if text.trim().is_empty() => with_voice(Reply::text(200, ""), UNKNOWN, 0.0),
         Ok(text) => {
             numbers.chars = text.trim().chars().count();
             with_voice(Reply::text(200, text.trim().to_string()), &voice, score)
         }
-        Err(_) => Reply::text(500, "The speech model failed on this sound."),
+        Err(_) => return (Reply::text(500, "The speech model failed on this sound."), None, Some(numbers)),
     };
+    let tone = Tone::of(&came, numbers.chars);
+    reply.headers.extend(tone.headers());
+    numbers.tone = Some(tone);
     (reply, None, Some(numbers))
 }
 

@@ -5,6 +5,7 @@ pub mod fake;
 pub mod http;
 pub mod options;
 pub mod server;
+pub mod tone;
 pub mod voices;
 pub mod wav;
 

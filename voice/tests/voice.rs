@@ -180,6 +180,145 @@ fn a_second_sound_while_one_is_heard_is_refused_in_one_line() {
     assert_eq!(voice.hear(&speech(ANNA)).status, 200);
 }
 
+// C-4.6
+
+/// A WAV of these samples, their peak `level`, the marker first as the fake reads it.
+fn wav_samples(marker: f32, level: f32, samples: &[f32]) -> Vec<u8> {
+    let spec = hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut out = Cursor::new(Vec::new());
+    let mut w = hound::WavWriter::new(&mut out, spec).unwrap();
+    for (i, s) in samples.iter().enumerate() {
+        let s = if i == 0 { marker * level / TONE } else { *s };
+        w.write_sample((s * 32768.0) as i16).unwrap();
+    }
+    w.finalize().unwrap();
+    out.into_inner()
+}
+
+fn sine(hz: f32, seconds: f32, level: f32) -> Vec<f32> {
+    let n = (seconds * 16_000.0) as usize;
+    (0..n).map(|i| level * (std::f32::consts::TAU * hz * i as f32 / 16_000.0).sin()).collect()
+}
+
+/// Noise with no pitch in it, the same at each run.
+fn noise(seconds: f32, level: f32) -> Vec<f32> {
+    let mut x: u64 = 0x2545_f491_4f6c_dd1d;
+    let n = (seconds * 16_000.0) as usize;
+    (0..n)
+        .map(|_| {
+            x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            level * ((x >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0)
+        })
+        .collect()
+}
+
+const TONE_HEADERS: [&str; 5] = ["x-voice-rate", "x-voice-pause", "x-voice-pitch", "x-voice-pitch-range", "x-voice-loud"];
+
+fn number(answer: &Answer, header: &str) -> f32 {
+    answer.header(header).unwrap_or_else(|| panic!("no {header}")).parse().unwrap()
+}
+
+#[test]
+fn a_tone_of_150_hz_gives_its_pitch_and_a_range_near_nothing() {
+    let voice = start(&[]);
+    let answer = voice.hear(&wav_samples(ANNA, 0.25, &sine(150.0, 2.0, 0.25)));
+    assert_eq!(answer.status, 200);
+    assert!((number(&answer, "x-voice-pitch") - 150.0).abs() <= 3.0, "{}", answer.head);
+    assert!(number(&answer, "x-voice-pitch-range") <= 0.2, "{}", answer.head);
+    assert_eq!(answer.header("x-voice-pause").as_deref(), Some("0.00"));
+}
+
+#[test]
+fn two_gaps_of_half_a_second_give_two_pauses_and_their_part() {
+    let voice = start(&[]);
+    let mut sound = sine(200.0, 1.0, 0.25);
+    for _ in 0..2 {
+        sound.extend(vec![0.0; 8_000]);
+        sound.extend(sine(200.0, 1.0, 0.25));
+    }
+    let (answer, line) = voice.numbers_of(&wav_samples(ANNA, 0.25, &sound));
+    assert_eq!(answer.header("x-voice-pause").as_deref(), Some("0.25"));
+    assert!(line.contains(", pause 0.25 (2), "), "{line}");
+    let rate = format!("{:.1}", answer.text().chars().count() as f32 / 3.0);
+    assert_eq!(answer.header("x-voice-rate"), Some(rate));
+}
+
+#[test]
+fn a_tenth_of_the_level_reads_20_db_lower_and_the_same_pitch() {
+    let voice = start(&[]);
+    let loud = voice.hear(&wav_samples(ANNA, 0.25, &sine(150.0, 1.5, 0.25)));
+    let quiet = voice.hear(&wav_samples(ANNA, 0.025, &sine(150.0, 1.5, 0.025)));
+    assert_eq!(number(&loud, "x-voice-loud"), -15.0, "{}", loud.head);
+    assert_eq!(number(&quiet, "x-voice-loud"), -35.0, "{}", quiet.head);
+    assert_eq!(loud.header("x-voice-pitch"), quiet.header("x-voice-pitch"));
+}
+
+#[test]
+fn noise_has_no_pitch() {
+    let voice = start(&[]);
+    let (answer, line) = voice.numbers_of(&wav_samples(ANNA, 0.3, &noise(1.5, 0.3)));
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.header("x-voice-pitch").as_deref(), Some("-"));
+    assert_eq!(answer.header("x-voice-pitch-range").as_deref(), Some("-"));
+    assert!(line.contains(", pitch -, loud "), "{line}");
+}
+
+#[test]
+fn the_numbers_come_on_a_sound_heard_and_on_no_other() {
+    let voice = start(&["anna"]);
+    let heard = voice.hear(&speech(ANNA));
+    for header in TONE_HEADERS {
+        let value = heard.header(header).unwrap_or_else(|| panic!("no {header}"));
+        assert!(value == "-" || value.parse::<f32>().is_ok(), "{header}: {value}");
+    }
+    let nothing = voice.hear(&speech(NOTHING_SAID));
+    assert_eq!(nothing.header("x-voice-rate").as_deref(), Some("-"));
+    assert!(nothing.header("x-voice-loud").is_some());
+    let refused = voice.hear(&speech(BOB));
+    let silence = voice.hear(&wav_of(0.0, 1.0, 16_000, 1));
+    let (learning, _) = start_learning("tone");
+    let learned = learning.hear(&long(LEARNED));
+    for (what, answer) in [("refused", &refused), ("silence", &silence), ("learned", &learned)] {
+        assert!(TONE_HEADERS.iter().all(|h| answer.header(h).is_none()), "{what}: {}", answer.head);
+    }
+    assert!(!learning.printed().last().unwrap().contains(", rate "));
+    assert!(!voice.printed().last().unwrap().contains(", rate "));
+}
+
+#[test]
+fn the_line_holds_the_numbers_after_the_outcome_and_their_own_time() {
+    let voice = start(&[]);
+    let (answer, line) = voice.numbers_of(&wav_samples(ANNA, 0.25, &sine(150.0, 1.5, 0.25)));
+    holds_nothing_said(&line, &answer);
+    let rate = answer.header("x-voice-rate").unwrap();
+    let pitch = answer.header("x-voice-pitch").unwrap();
+    let range = answer.header("x-voice-pitch-range").unwrap();
+    let said = format!(", open, rate {rate}, pause 0.00 (0), pitch {pitch} Hz ±{range} st, loud -15 dB, voice ");
+    assert!(line.contains(&said), "{line}");
+    let took = line.split(", tone ").nth(1).expect("no time of the numbers");
+    assert!(took.split(' ').next().unwrap().parse::<u64>().is_ok() && took.ends_with(" ms, 29 chars"), "{line}");
+}
+
+/// Words that name a mood, in English and in French; none is anywhere in the crate but here.
+const MOODS: [&str; 33] = ["happy", "sad", "angry", "calm", "tired", "content", "stressed", "nervous", "anxious", "excited", "bored", "upset", "joyful", "cheerful", "annoyed", "irritated", "worried", "agacé", "pressé", "heureux", "heureuse", "triste", "fâché", "énervé", "calme", "fatigué", "stressé", "joyeux", "inquiet", "serein", "colère", "contente", "détendu"];
+
+#[test]
+fn no_word_anywhere_names_a_mood() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files: Vec<PathBuf> = std::fs::read_dir(root.join("src")).unwrap().map(|e| e.unwrap().path()).collect();
+    files.extend(["tests/voice.rs", "README.md", "VALIDATION.md", "CONTRACT.md"].map(|f| root.join(f)));
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for line in text.lines().filter(|l| !l.starts_with("const MOODS")) {
+            let words = line.split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'));
+            // HTTP's own reason phrases (`Content Too Large`) are no mood; nor is an atomic's `Relaxed`, left off the list.
+            for word in words.filter(|w| *w != "Content") {
+                assert!(!MOODS.contains(&word.to_lowercase().as_str()), "{}: {line}", file.display());
+            }
+        }
+    }
+}
+
 // C-4.4
 
 #[test]
@@ -603,7 +742,7 @@ fn each_sound_gets_a_line_of_numbers_and_nothing_said() {
     let voice = start(&["anna"]);
     let (answer, accepted) = voice.numbers_of(&speech(ANNA));
     holds_nothing_said(&accepted, &answer);
-    assert!(accepted.starts_with("sound 0.5 s, peak 0.25, mean 0.18, gain x3.6, score 0.90, accepted, voice "), "{accepted}");
+    assert!(accepted.starts_with("sound 0.5 s, peak 0.25, mean 0.18, gain x3.6, score 0.90, accepted, rate "), "{accepted}");
     assert!(accepted.ends_with(" ms, 29 chars"), "{accepted}");
     let (answer, refused) = voice.numbers_of(&speech(BOB));
     holds_nothing_said(&refused, &answer);

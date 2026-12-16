@@ -1,6 +1,6 @@
 # voice — a sound in, the text heard and whose voice it is out
 
-> written by Lorisse 2026-12-15, the level and the refusal line 2026-12-16 · reviewed by the owner: not yet
+> written by Lorisse 2026-12-15, the level and the refusal line 2026-12-16, how it was said 2026-12-16 · reviewed by the owner: not yet
 
 `lorisse-voice` is a small program on the person's own machine. It takes a sound over HTTP and answers the text heard, and whose voice it was. A page's hearing script calls it; a private network's own tool carries it to the person's devices, never this program.
 What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
@@ -21,6 +21,7 @@ voice/
 ├── src/http.rs      reads one request, writes one answer, closes
 ├── src/wav.rs       the WAV read and checked, a refusal's reason; silence told; one level; the padding for speech
 ├── src/voices.rs    the voices' file: read, written, the closest voice
+├── src/tone.rs      how it was said, as numbers: rate, pauses, pitch, loudness
 ├── src/engine.rs    the seam: two questions, "what was said" and "whose voice"
 ├── src/real.rs      today's engines (feature `engines`)
 ├── src/mic.rs       the microphone, for `teach` only (feature `engines`)
@@ -39,12 +40,12 @@ Each also takes `--voice-model <file>` and `--voices <file>`, when they are not 
 - **serve**: loads both models once, prints `listening on http://<address>` then `known voices: <names>`, and answers until it is stopped.
 - **serve --teach-next `<name>`**: the same, and it prints `waiting to learn a voice: ...`. The first sound of eight seconds or more becomes one more voice print under the name, added to the voices' file as `teach` adds it; that sound gets no text. The name need not be taught yet, and may be given to `--only` too.
 - **teach**: Enter starts, Enter stops; a phrase of twenty seconds or so (eight at least) said at the machine's microphone becomes a voice print kept under the name. Only the voice-print model is loaded; `--model` says where the files sit.
-- **hear**: one WAV heard once; the closest voice, its score and the text are printed, for a try by hand.
+- **hear**: one WAV heard once; the closest voice, its score, the text and how it was said are printed, for a try by hand.
 
 ## The routes
 | Request | Answer |
 |---|---|
-| `POST /hear`, the body a WAV | 200, `text/plain; charset=utf-8`, the text heard and nothing else; headers `X-Voice` (the name taught, or `unknown`) and `X-Voice-Score` (two decimals) |
+| `POST /hear`, the body a WAV | 200, `text/plain; charset=utf-8`, the text heard and nothing else; headers `X-Voice` (the name taught, or `unknown`) and `X-Voice-Score` (two decimals), and how it was said: `X-Voice-Rate`, `X-Voice-Pause`, `X-Voice-Pitch`, `X-Voice-Pitch-Range`, `X-Voice-Loud` (below) |
 | the same, nothing said | 200, an empty text, `X-Voice: unknown` |
 | the same, with `--only`, another voice | 403, one line that says the voice is another's, no text |
 | the same, while another sound is heard | 409, one line: wait |
@@ -68,6 +69,23 @@ No route, field or header asks for a learning: only the start line does.
 ## One level, and a short sound
 - **One level**: a sound read and not silent is brought to one level before either hearing, so a tablet held far or set low is heard as one held close: every sample is multiplied by one gain that takes the sound's peak to 0.9 of full scale, raised 20 times at most. Silence is told on the sound as it came, and is never raised. A voice learned (`--teach-next`, `teach`) is learned from the sound at that level too, and `hear` does the same. The line of numbers keeps the sound's own peak and mean, and says the gain.
 - **A short sound**: a sound under 1.1 seconds gets silence at its end up to 1.1 seconds, for the speech hearing only; the voice hearing gets it at its own length. A sound under 0.3 seconds is silence and is heard by neither. The speech model is said to give no text under a second; the code of today's speech model (whisper.cpp, in `whisper-rs-sys` 0.15.0) refuses only under 100 ms, so the padding is a safety, not a proven need.
+
+## How it was said
+With the text of a sound heard (accepted, or open without `--only`), five numbers say how it was said. They name no mood and judge nothing: they are for comparing a person with themself over time, weeks of their own sounds making their usual.
+
+| Header | The number | Example |
+|---|---|---|
+| `X-Voice-Rate` | characters of the text per second of speech (the sound less its pauses), one decimal | `14.2` |
+| `X-Voice-Pause` | the part of the sound that is pause, from 0 to 1, two decimals | `0.18` |
+| `X-Voice-Pitch` | the median of the voice's fundamental, in Hz, whole | `118` |
+| `X-Voice-Pitch-Range` | how much it moved: from its 10th to its 90th percentile, in semitones, one decimal | `3.4` |
+| `X-Voice-Loud` | the mean level of the speech parts as the sound came, in dB of full scale, whole | `-27` |
+
+Each is a bare number, or `-` when it cannot be told (no text for the rate, too little voiced for the pitch). A refused voice, a silence, a voice learned, a refusal get none of them. The line of numbers carries them after the outcome, with the count of pauses and their own time:
+
+```text
+sound 4.2 s, peak 0.03, mean 0.01, gain x20.0, score 0.71, accepted, rate 14.2, pause 0.18 (3), pitch 118 Hz ±3.4 st, loud -27 dB, voice 38 ms, speech 912 ms, tone 4 ms, 64 chars
+```
 
 ## Teach a voice through a device
 1. Start `serve` with `--teach-next <name>` (and `--only <name>` as usual, if wanted).
@@ -123,5 +141,11 @@ The choices of this build, for whoever works on the code; another can be made wi
   ```text
   sound 4.2 s, peak 0.03, mean 0.01, gain x20.0, score 0.71, accepted, voice 38 ms, speech 912 ms, 64 chars
   ```
-  The seconds; the peak and the mean (the root of the mean square) of the sound as it came, each a part of full scale; the gain it was brought to one level with, one decimal (`x1.0` for silence); the closest voice's score, `-` when none is taught or no print could be drawn; `accepted` or `refused` (with `--only`), `open` (without), `silence`, or `learned` / `not-learned` while a voice is to learn; the milliseconds of the voice hearing and of the speech hearing (0 when not run); the count of characters of the text. A quiet microphone shows a low peak and mean, a voice not known a low score, a slow model a long speech time.
+  The seconds; the peak and the mean (the root of the mean square) of the sound as it came, each a part of full scale; the gain it was brought to one level with, one decimal (`x1.0` for silence); the closest voice's score, `-` when none is taught or no print could be drawn; `accepted` or `refused` (with `--only`), `open` (without), `silence`, or `learned` / `not-learned` while a voice is to learn; for a sound heard, how it was said (above); the milliseconds of the voice hearing and of the speech hearing (0 when not run), then, for a sound heard, of the numbers of how it was said (`tone <n> ms`); the count of characters of the text. A quiet microphone shows a low peak and mean, a voice not known a low score, a slow model a long speech time.
+- How it was said, computed in `src/tone.rs` on the sound as it came (before the level's gain), after the speech hearing and only when it answered; no model, no second pass of the speech model:
+  - frames of 10 ms, each a level in dB of full scale (digital silence -100). The quiet level is 30 % of the way from the 10th percentile of the frames' levels to their 90th; when the two are under 10 dB apart, no frame is quiet.
+  - a pause: 30 quiet frames or more in a row (300 ms), at the sound's start and end too. `pause` is the pauses' frames over all the frames; the count is printed in the line, not given as a header.
+  - `rate`: the characters of the text (trimmed, spaces counted) over the seconds of the frames not in a pause; `-` with no text. Words per second are not given: the seam (`src/engine.rs`) returns the text alone, and today's speech model is run without the time of each word.
+  - `pitch`: the sound brought to 8 kHz (each two samples averaged), frames of 40 ms every 10 ms whose middle is not quiet, each searched by YIN from 60 to 400 Hz (the normalised difference's first dip under 0.15, refined between its neighbours); a frame with no dip is unvoiced. Fewer than 10 voiced frames: `-`. The median in Hz; the range is twelve times the base-2 logarithm of the 90th percentile over the 10th.
+  - `loud`: the root of the mean square of the frames not quiet, in dB of full scale.
 - Built without the feature `engines`, the program checks the models are there, then says it cannot hear and stops.
