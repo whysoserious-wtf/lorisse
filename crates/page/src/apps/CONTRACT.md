@@ -38,6 +38,7 @@ We want one program to serve every app of a folder: each its own view, its own d
 - **C-4.9** A view can ask the program for the list of the apps served, their names and their titles and nothing else, so a home can draw the list its own way.
 - **C-4.10** In the part a view gets to talk in, an answer writes itself, a few letters at a time, and a touch on it shows it whole at once. Only the last sentence and its answer are shown until the person asks for the conversation; the part stays at the bottom of the view and never covers it whole.
 - **C-4.11** The part to talk in is Lorisse herself: her eye is the one thing to touch to talk, it changes colour to say she listens, she looks for the answer, she writes, she is done, and one short line beside it says the same in words. No other button is needed to talk.
+- **C-4.12** What she heard writes itself in the line, a few letters at a time, as an answer does. Sending while she listens is one gesture: the listening stops, the text of the whole sound joins what was in the line, and the sentence leaves; a voice refused or a hearing that failed sends nothing and says so.
 - **C-4.7** A view loads only what the program serves: the browser is told to refuse every other address, for the home and for each app.
 
 ## 5. Behaviour

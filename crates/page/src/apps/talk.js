@@ -38,6 +38,60 @@ function slowed() {
   return lessMotion !== null && lessMotion.matches;
 }
 
+// The one writing step, for an answer and for what she heard: two letters every
+// 24 ms, whole at once with less motion asked. A new text that starts like the one
+// written goes on from the letters already there; one that differs goes back to the
+// first letter that differs. `paint` only sets text: no layout is read in the loop.
+function writer(paint) {
+  let goal = [];
+  let shown = 0;
+  let timer = null;
+  let done = null;
+  function end() {
+    clearInterval(timer);
+    timer = null;
+    const then = done;
+    done = null;
+    if (then) then();
+  }
+  function step() {
+    shown = Math.min(goal.length, shown + WRITE_LETTERS);
+    paint(goal.slice(0, shown).join(""));
+    if (shown >= goal.length) end();
+  }
+  return {
+    to(text, then) {
+      const letters = Array.from(text);
+      let same = 0;
+      while (same < shown && same < letters.length && letters[same] === goal[same]) same++;
+      goal = letters;
+      shown = same;
+      done = then || null;
+      if (slowed() || shown >= goal.length) {
+        shown = goal.length;
+        paint(text);
+        end();
+        return;
+      }
+      paint(goal.slice(0, shown).join(""));
+      if (timer === null) timer = setInterval(step, WRITE_EVERY_MILLISECONDS);
+    },
+    whole() {
+      if (timer === null) return;
+      shown = goal.length;
+      paint(goal.join(""));
+      end();
+    },
+    stop() {
+      clearInterval(timer);
+      timer = null;
+      done = null;
+      goal = [];
+      shown = 0;
+    },
+  };
+}
+
 // Her eye, the site's own, built element by element: a button to talk when the
 // app can hear, else a plain face that a touch leaves alone.
 function herEye(hears) {
@@ -153,7 +207,6 @@ function build(talk) {
   const log = made("div", "lt-log");
   log.hidden = true;
   const last = made("div", "lt-last");
-  last.hidden = true;
   const lastMine = made("p", "lt-last-mine");
   const lastAnswer = made("p", "lt-last-answer");
   lastAnswer.setAttribute("aria-live", "polite");
@@ -170,7 +223,7 @@ function build(talk) {
   now.append(faceBox, main);
   const footer = made("footer");
   const field = made("textarea");
-  field.rows = 2;
+  field.rows = 1;
   field.setAttribute("aria-label", "Your sentence");
   field.placeholder = "Write here";
   const sendButton = made("button", "lt-send", "Send");
@@ -193,15 +246,67 @@ function build(talk) {
   let open = false;
   let anything = false;
   let writing = null;
+  let following = false;
+  let ears = null;
 
-  // Room at the bottom of the page, so the view's last lines scroll above the part.
+  // Room at the bottom of the page, so the view's last lines scroll above the part;
+  // set only when the part's height really changed, never at each letter.
   const ownRoom = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+  let roomGiven = -1;
   function room() {
-    document.body.style.paddingBottom = ownRoom + root.offsetHeight + "px";
+    const height = root.offsetHeight;
+    if (height === roomGiven) return;
+    roomGiven = height;
+    document.body.style.paddingBottom = ownRoom + height + "px";
   }
   if (typeof ResizeObserver === "function") new ResizeObserver(room).observe(root);
   window.addEventListener("resize", room);
   room();
+
+  // The screen's keyboard shrinks the visible page, not the window: the part is
+  // lifted to the visible bottom, and its limits follow the visible height.
+  // Where visualViewport is missing, the fixed bottom of before.
+  const viewport = window.visualViewport;
+  if (viewport) {
+    let lifted = -1;
+    let visible = -1;
+    const keepAbove = () => {
+      const lift = Math.max(0, Math.round(document.documentElement.clientHeight - viewport.height - viewport.offsetTop));
+      const height = Math.round(viewport.height);
+      if (lift !== lifted) {
+        lifted = lift;
+        root.style.transform = lift > 0 ? "translateY(" + -lift + "px)" : "";
+      }
+      if (height !== visible) {
+        visible = height;
+        root.style.setProperty("--lt-visible", height + "px");
+      }
+    };
+    viewport.addEventListener("resize", keepAbove);
+    viewport.addEventListener("scroll", keepAbove);
+    keepAbove();
+  }
+
+  // The line grows with its text up to a third of the screen (the style's limit),
+  // on his typing and when a text lands in it; never while a guess writes.
+  function fitField() {
+    if (field.hidden) return;
+    field.style.height = "auto";
+    field.style.height = field.scrollHeight + field.offsetHeight - field.clientHeight + "px";
+  }
+  field.addEventListener("input", fitField);
+
+  // The end of what writes is followed once a frame at most, outside the loop.
+  function follow() {
+    if (following) return;
+    following = true;
+    requestAnimationFrame(() => {
+      following = false;
+      if (writing !== null) lastAnswer.scrollTop = lastAnswer.scrollHeight;
+      if (open) log.scrollTop = log.scrollHeight;
+      fitLast();
+    });
+  }
 
   // The fade says there is more of the last answer above or below what is shown.
   function fitLast() {
@@ -215,7 +320,7 @@ function build(talk) {
   function setOpen(on) {
     open = on;
     log.hidden = !on;
-    last.hidden = on || !anything;
+    last.hidden = on;
     allButton.setAttribute("aria-expanded", on ? "true" : "false");
     allButton.classList.toggle("open", on);
     if (on) log.scrollTop = log.scrollHeight;
@@ -243,28 +348,20 @@ function build(talk) {
       return node;
     });
     lastAnswer.setAttribute("aria-busy", "true");
-    let shown = 0;
-    let part = "";
-    const step = () => {
-      part += letters.slice(shown, shown + WRITE_LETTERS).join("");
-      shown += WRITE_LETTERS;
-      for (const node of nodes) node.data = part;
-      lastAnswer.scrollTop = lastAnswer.scrollHeight;
-      if (open) log.scrollTop = log.scrollHeight;
-      fitLast();
-      if (shown >= letters.length) finishWriting(false);
-    };
-    writing = { text, places, timer: setInterval(step, WRITE_EVERY_MILLISECONDS) };
+    const pen = writer((part) => { for (const node of nodes) node.data = part; follow(); });
+    writing = { text, places, pen };
+    pen.to(text, () => finishWriting(false));
   }
 
   // The answer being written, put whole; touched, it is shown from its start.
   function finishWriting(touched) {
     if (writing === null) return;
-    clearInterval(writing.timer);
-    for (const place of writing.places) place.textContent = writing.text;
+    const { text, places, pen } = writing;
     writing = null;
+    pen.stop();
+    for (const place of places) place.textContent = text;
     lastAnswer.removeAttribute("aria-busy");
-    if (touched) lastAnswer.scrollTop = 0;
+    lastAnswer.scrollTop = touched ? 0 : lastAnswer.scrollHeight;
     fitLast();
     face.look("done");
   }
@@ -293,9 +390,12 @@ function build(talk) {
     setOpen(open);
   }
 
+  // Read-only, not disabled: a disabled field loses its focus and the tablet's
+  // keyboard closes, then opens again at the answer.
   function setRunning(on) {
     running = on;
-    field.disabled = on;
+    field.readOnly = on;
+    field.classList.toggle("lt-wait", on);
     sendButton.disabled = on;
     newButton.disabled = on;
   }
@@ -320,15 +420,21 @@ function build(talk) {
     return true;
   }
 
-  async function say() {
+  // Every sentence leaves by here: the line is emptied at once, back to one line.
+  // If the conversation cannot even begin, nothing left: the line gets it back.
+  async function sendLine() {
     const sentence = field.value;
     if (running || sentence.trim() === "") return;
+    const focused = document.activeElement === field;
     setRunning(true);
+    field.value = "";
+    fitField();
+    let left = false;
     try {
       if (conversation === null && !(await begin())) return;
       show("mine", sentence);
       face.look("thinking");
-      field.value = "";
+      left = true;
       const reply = await post("/ask", sentence, {
         "Content-Type": "text/plain; charset=utf-8",
         "X-Conversation": conversation,
@@ -341,12 +447,35 @@ function build(talk) {
     } catch (error) {
       show("failed", "The page could not reach the program.");
     } finally {
+      if (!left) {
+        field.value = sentence;
+        fitField();
+      }
       setRunning(false);
-      field.focus();
+      if (focused) field.focus();
     }
   }
 
+  // Send while she listens: the recording stops, the hearing of the whole sound is
+  // awaited, and only a text it gave leaves; a refusal or a failure sends nothing.
+  async function say() {
+    if (running) return;
+    if (ears !== null && ears.listening()) {
+      setRunning(true);
+      let heard = false;
+      try {
+        heard = await ears.stopToSend();
+      } finally {
+        setRunning(false);
+      }
+      if (!heard) return;
+    }
+    await sendLine();
+  }
+
   sendButton.addEventListener("click", say);
+  // A touch on Send leaves the focus in the line: the tablet's keyboard stays put.
+  sendButton.addEventListener("mousedown", (event) => event.preventDefault());
   field.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
@@ -371,14 +500,14 @@ function build(talk) {
   lastAnswer.addEventListener("click", () => finishWriting(true));
   lastAnswer.addEventListener("scroll", fitLast);
   log.addEventListener("click", () => finishWriting(true));
-  if (hears) voice(eye, voiceLine, field, post, face);
+  if (hears) ears = voice(eye, voiceLine, field, post, face, fitField);
 }
 
 // The voice: one touch on her eye records, the next stops; the sound goes to /hear
 // as a WAV of 16 kHz, one channel, 16 bits; the text comes back into the field, never
-// sent. While it records, the sound so far goes to the same /hear now and then, and
-// its text is shown after the field's own as a guess, which the stop replaces.
-function voice(eyeButton, voiceLine, field, post, face) {
+// sent by itself (Send while she listens is his gesture). While it records, the sound so far goes to the same /hear now and then, and
+// its text writes itself after the field's own as a guess, which the stop replaces.
+function voice(eyeButton, voiceLine, field, post, face, fitField) {
   const MOST_MILLISECONDS = 60000;
   const GUESS_EVERY_MILLISECONDS = 1500;
   const GUESS_LEAST_SECONDS = 1;
@@ -386,10 +515,26 @@ function voice(eyeButton, voiceLine, field, post, face) {
   let voiceBusy = false;
   let guessing = null;
   let guessLeft = 0;
+  let stopping = null;
+  let hurry = false;
+  let toLine = false;
+  let followingHeard = false;
   const heardLine = made("div", "lt-heard");
   heardLine.setAttribute("aria-live", "polite");
+  heardLine.tabIndex = -1;
   heardLine.hidden = true;
   field.after(heardLine);
+  const guessText = document.createTextNode("");
+  const pen = writer((part) => { guessText.data = part; followHeard(); });
+
+  function followHeard() {
+    if (followingHeard) return;
+    followingHeard = true;
+    requestAnimationFrame(() => {
+      followingHeard = false;
+      heardLine.scrollTop = heardLine.scrollHeight;
+    });
+  }
 
   function voiceSays(text, failed) {
     voiceLine.textContent = text;
@@ -397,23 +542,31 @@ function voice(eyeButton, voiceLine, field, post, face) {
     voiceLine.hidden = text === "";
   }
 
-  // The field's own text, then the guess in its lighter tone; both as text.
-  function showGuess(guess) {
-    const own = made("span");
-    own.textContent = field.value;
-    const guessed = made("span", "lt-guess");
-    guessed.textContent = guess === "" || field.value === "" ? guess : " " + guess;
-    heardLine.replaceChildren(own, guessed);
+  // What she heard goes after the field's own text, a space between.
+  function lead(heard) {
+    return heard === "" || field.value === "" ? heard : " " + heard;
   }
 
+  function showGuess(guess) {
+    pen.to(lead(guess));
+  }
+
+  // The field's own text, then the guess in its lighter tone, both as text, in a
+  // box of the field's height: a guess scrolls inside it, it never grows.
   function guessOn() {
+    heardLine.style.height = field.offsetHeight + "px";
     field.readOnly = true;
     field.hidden = true;
+    pen.stop();
+    guessText.data = "";
+    const guessed = made("span", "lt-guess");
+    guessed.appendChild(guessText);
+    heardLine.replaceChildren(made("span", "", field.value), guessed);
     heardLine.hidden = false;
-    showGuess("");
   }
 
   function guessOff() {
+    pen.stop();
     heardLine.hidden = true;
     heardLine.replaceChildren();
     field.hidden = false;
@@ -460,6 +613,8 @@ function voice(eyeButton, voiceLine, field, post, face) {
 
   async function startRecording() {
     voiceBusy = true;
+    hurry = false;
+    toLine = false;
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -485,7 +640,7 @@ function voice(eyeButton, voiceLine, field, post, face) {
     processor.onaudioprocess = (event) => chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
     source.connect(processor);
     processor.connect(context.destination);
-    const timer = setTimeout(stopRecording, MOST_MILLISECONDS);
+    const timer = setTimeout(stop, MOST_MILLISECONDS);
     const ticker = setInterval(guessNow, 250);
     recording = { stream, context, source, processor, chunks, timer, ticker };
     guessLeft = 0;
@@ -497,42 +652,39 @@ function voice(eyeButton, voiceLine, field, post, face) {
     face.listen(true);
   }
 
+  // The recording is undone first, before anything can fail: its timers cleared,
+  // the microphone's tracks stopped, the eye no longer listening.
   async function stopRecording() {
-    if (recording === null) return;
+    if (recording === null) return false;
     const { stream, context, source, processor, chunks, timer, ticker } = recording;
     recording = null;
     voiceBusy = true;
     clearTimeout(timer);
     clearInterval(ticker);
-    processor.disconnect();
-    source.disconnect();
+    processor.onaudioprocess = null;
     stream.getTracks().forEach((track) => track.stop());
-    const rate = context.sampleRate;
-    await context.close();
     eyeButton.classList.remove("recording");
     eyeButton.setAttribute("aria-pressed", "false");
     face.listen(false);
     face.look("thinking");
+    const rate = context.sampleRate;
+    try {
+      processor.disconnect();
+      source.disconnect();
+      await context.close();
+    } catch (error) {
+      // A context that will not close still leaves the sound to hear.
+    }
     if (guessing !== null) await guessing;
     const samples = joined(chunks);
-    if (samples.length === 0) {
-      guessOff();
-      voiceBusy = false;
-      voiceSays("", false);
-      face.look("rest");
-      return;
-    }
+    if (samples.length === 0) return given("", false);
     let wav;
     try {
       wav = await toWav(samples, rate);
     } catch (error) {
-      guessOff();
-      voiceBusy = false;
-      voiceSays("The page could not make the sound: nothing sent.", true);
-      face.look("rest");
-      return;
+      return given("The page could not make the sound: nothing sent.", true);
     }
-    await hearSound(wav);
+    return await hearSound(wav);
   }
 
   async function toWav(samples, rate) {
@@ -569,18 +721,60 @@ function voice(eyeButton, voiceLine, field, post, face) {
     return new Blob([view], { type: "audio/wav" });
   }
 
-  // The text of the whole sound takes the guess's place, or the line says why not.
+  // A stop that ends with nothing heard: the line his again, as it was.
+  function given(text, failed) {
+    guessOff();
+    voiceBusy = false;
+    voiceSays(text, failed);
+    face.look("rest");
+    if (toLine) field.focus();
+    return false;
+  }
+
+  // Stopped by her eye, the line, Send or the minute: one stop at a time, whose
+  // promise says whether the text of the whole sound is now in the field. After
+  // it, every flag is back as before a recording, even when the stop broke.
+  function stop() {
+    if (stopping === null && recording !== null) {
+      stopping = stopRecording()
+        .catch(() => {
+          eyeButton.disabled = false;
+          return given("The page could not stop the recording cleanly.", true);
+        })
+        .finally(() => {
+          stopping = null;
+          hurry = false;
+          toLine = false;
+        });
+    }
+    return stopping === null ? Promise.resolve(false) : stopping;
+  }
+
+  // The text of the whole sound writes itself where the guess was, by the same
+  // step as an answer; with Send waiting, it is put whole, for it leaves at once.
+  function writeHeard(text) {
+    return new Promise((then) => {
+      pen.to(lead(text), then);
+      if (hurry) pen.whole();
+    });
+  }
+
+  // Then it lands in the field, and the promise is true; or the line says why
+  // not, the field keeps what it held, and the promise is false.
   async function hearSound(wav) {
     eyeButton.disabled = true;
+    let heard = false;
     try {
       const reply = await post("/hear", wav, { "Content-Type": "audio/wav" });
       const text = (await reply.text()).trim();
+      if (reply.ok) await writeHeard(text);
       guessOff();
       if (reply.ok) {
         if (text !== "") field.value = field.value === "" ? text : field.value + " " + text;
+        fitField();
         voiceSays("", false);
-        face.look("done");
-        field.focus();
+        face.look(hurry ? "thinking" : "done");
+        heard = true;
       } else if (reply.status === 422) {
         voiceSays("Another voice: nothing written.", true);
         face.look("rest");
@@ -596,11 +790,36 @@ function voice(eyeButton, voiceLine, field, post, face) {
       voiceBusy = false;
       eyeButton.disabled = false;
     }
+    if (!hurry) field.focus();
+    return heard;
   }
 
+  // A touch on the line, or on the guess, while she listens: the same stop as her
+  // eye's, then the line is his, focused, to correct; nothing is sent.
+  function stopToLine() {
+    if (recording === null && stopping === null) return;
+    toLine = true;
+    stop();
+  }
+  heardLine.addEventListener("pointerdown", stopToLine);
+  heardLine.addEventListener("focus", stopToLine);
+  field.addEventListener("pointerdown", stopToLine);
+  field.addEventListener("focus", stopToLine);
+
   eyeButton.addEventListener("click", () => {
-    if (recording !== null) stopRecording();
-    else if (!voiceBusy) startRecording();
+    if (recording !== null) stop();
+    else if (!voiceBusy && stopping === null) startRecording();
   });
+
+  return {
+    listening: () => recording !== null || stopping !== null,
+    // Send while she listens: a guess still writing is put whole, and so will be
+    // the text of the whole sound.
+    stopToSend() {
+      hurry = true;
+      pen.whole();
+      return stop();
+    },
+  };
 }
 })();

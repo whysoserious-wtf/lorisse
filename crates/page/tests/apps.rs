@@ -705,6 +705,169 @@ fn the_part_to_talk_in_is_her_eye_with_its_states_dark_only_and_guarded_against_
     assert!(!fixed.contains("width: 100%") && !fixed.contains("margin: 0 auto"), "the fixed part is a centred box again: {fixed}");
 }
 
+/// The text of the script from `from` up to `to`, both found after `from`.
+fn between<'a>(text: &'a str, from: &str, to: &str) -> &'a str {
+    let start = text.find(from).unwrap_or_else(|| panic!("no {from}"));
+    let rest = &text[start..];
+    &rest[..rest.find(to).unwrap_or_else(|| panic!("no {to} after {from}"))]
+}
+
+fn in_order(text: &str, words: &[&str]) {
+    let mut at = 0;
+    for word in words {
+        let found = text[at..].find(word).unwrap_or_else(|| panic!("{word} missing or out of order"));
+        at += found + word.len();
+    }
+}
+
+const LAYOUT_READS: [&str; 6] = ["scrollHeight", "offsetHeight", "clientHeight", "scrollTop", "getComputedStyle", "getBoundingClientRect"];
+
+#[test]
+fn what_she_heard_writes_itself_by_the_answer_s_step_and_a_new_guess_goes_on_from_the_last() {
+    let site = start("heard", &two_apps("heard"), &[]);
+    let js = site.get("/_lorisse/talk.js").text();
+    assert_eq!(js.matches("setInterval(step, WRITE_EVERY_MILLISECONDS)").count(), 1, "more than one writing step");
+    assert_eq!(js.matches("= writer((part) =>").count(), 2, "the answer and the heard text do not share the step");
+    let writer = between(&js, "function writer(", "function herEye(");
+    for word in ["letters[same] === goal[same]", "shown = same;", "slowed()", "WRITE_LETTERS"] {
+        assert!(writer.contains(word), "the writing step lacks {word}");
+    }
+    for read in LAYOUT_READS {
+        assert!(!writer.contains(read), "the writing loop reads the layout: {read}");
+    }
+    for line in js.lines().filter(|l| l.contains("= writer((part) =>")) {
+        assert!(LAYOUT_READS.iter().all(|r| !line.contains(r)), "a paint reads the layout: {line}");
+        assert!(line.contains("follow"), "{line}");
+    }
+    assert_eq!(js.matches("requestAnimationFrame(").count(), 2);
+    let voice = js.split("function voice(").nth(1).unwrap();
+    assert!(voice.contains("pen.to(lead(guess))"), "a guess is not written by the step");
+    assert!(voice.contains("pen.to(lead(text), then)"), "the text of the whole sound is not written by the step");
+    let hearing = between(&js, "async function hearSound", "function stopToLine");
+    in_order(hearing, &["if (reply.ok) await writeHeard(text);", "guessOff();", "field.value = field.value === \"\" ? text"]);
+}
+
+#[test]
+fn send_while_she_listens_stops_then_hears_then_sends_and_a_sentence_sent_empties_the_line() {
+    let site = start("send", &two_apps("send"), &[]);
+    let js = site.get("/_lorisse/talk.js").text();
+    let say = between(&js, "async function say()", "sendButton.addEventListener(\"click\", say)");
+    in_order(say, &["ears.listening()", "setRunning(true)", "await ears.stopToSend()", "setRunning(false)", "if (!heard) return;", "await sendLine()"]);
+    assert!(!say.contains("post("), "say sends by another way");
+    assert_eq!(js.matches("post(\"/ask\"").count(), 1);
+    let send = between(&js, "async function sendLine()", "async function say()");
+    in_order(send, &["field.value = \"\";", "fitField();", "await begin()", "left = true;", "post(\"/ask\""]);
+    in_order(send, &["finally", "if (!left)", "field.value = sentence;", "fitField();"]);
+    let to_send = between(&js, "stopToSend() {", "return stop();");
+    in_order(to_send, &["hurry = true;", "pen.whole();"]);
+    let hearing = between(&js, "async function hearSound", "function stopToLine");
+    assert_eq!(hearing.matches("heard = true;").count(), 1);
+    in_order(hearing, &["if (reply.ok) {", "field.value =", "fitField();", "heard = true;", "} else if (reply.status === 422)"]);
+    assert!(hearing.contains("return heard;") && !hearing.contains("return true"));
+    let stop = between(&js, "async function stopRecording", "async function toWav");
+    let returns: Vec<&str> = stop.split("return ").skip(1).map(|r| &r[..r.find(';').unwrap()]).collect();
+    assert!(!returns.is_empty());
+    for r in &returns {
+        assert!(*r == "false" || r.starts_with("given(") || *r == "await hearSound(wav)", "the stop returns {r}");
+    }
+    let given = between(&js, "function given(", "function stop()");
+    assert!(given.contains("return false;") && !given.contains("return true"));
+    let stopper = between(&js, "function stop()", "function writeHeard(");
+    in_order(stopper, &[".catch(", "return given("]);
+    assert!(js.contains("field.rows = 1"), "the line does not start on one line");
+    assert!(js.contains("field.addEventListener(\"input\", fitField)"));
+}
+
+#[test]
+fn a_touch_on_the_line_while_she_listens_stops_without_sending_and_every_stop_resets_the_recording() {
+    let site = start("reset", &two_apps("reset"), &[]);
+    let js = site.get("/_lorisse/talk.js").text();
+    for word in [
+        "heardLine.addEventListener(\"pointerdown\", stopToLine)",
+        "heardLine.addEventListener(\"focus\", stopToLine)",
+        "field.addEventListener(\"pointerdown\", stopToLine)",
+        "field.addEventListener(\"focus\", stopToLine)",
+        "setTimeout(stop, MOST_MILLISECONDS)",
+        "if (recording !== null) stop();",
+        "GUESS_EVERY_MILLISECONDS = 1500",
+    ] {
+        assert!(js.contains(word), "the script lacks {word}");
+    }
+    let to_line = between(&js, "function stopToLine()", "heardLine.addEventListener");
+    assert!(to_line.contains("toLine = true;") && to_line.contains("stop();"));
+    for word in ["hurry", "sendLine", "say(", "post("] {
+        assert!(!to_line.contains(word), "a touch on the line sends: {word}");
+    }
+    let hearing = between(&js, "async function hearSound", "function stopToLine");
+    assert!(hearing.contains("if (!hurry) field.focus();"));
+    let given = between(&js, "function given(", "function stop()");
+    for word in ["guessOff();", "voiceBusy = false;", "if (toLine) field.focus();"] {
+        assert!(given.contains(word), "a stop with nothing heard lacks {word}");
+    }
+    let stop = between(&js, "async function stopRecording", "async function toWav");
+    let undone = &stop[..stop.find("await ").unwrap()];
+    for word in [
+        "recording = null;",
+        "clearTimeout(timer);",
+        "clearInterval(ticker);",
+        "processor.onaudioprocess = null;",
+        "track.stop()",
+        "eyeButton.classList.remove(\"recording\")",
+        "eyeButton.setAttribute(\"aria-pressed\", \"false\")",
+        "face.listen(false);",
+    ] {
+        assert!(undone.contains(word), "the stop does not undo the recording first: {word}");
+    }
+    assert!(between(stop, "try {", "if (guessing").contains("catch"), "a context that will not close blocks the stop");
+    let stopper = between(&js, "function stop()", "function writeHeard(");
+    let after = stopper.split(".finally(").nth(1).expect("the stop has no finally");
+    for word in ["stopping = null;", "hurry = false;", "toLine = false;"] {
+        assert!(after.contains(word), "a flag stays set after a stop: {word}");
+    }
+    assert!(between(stopper, ".catch(", ".finally(").contains("eyeButton.disabled = false;"));
+    let finally = hearing.split("finally {").nth(1).unwrap();
+    assert!(finally.contains("voiceBusy = false;") && finally.contains("eyeButton.disabled = false;"));
+    let starting = between(&js, "async function startRecording", "async function stopRecording");
+    assert_eq!(starting.matches("voiceBusy = false;").count(), 3, "a start that fails leaves the voice busy");
+    in_order(starting, &["catch (error)", "catch (error)", "track.stop()", "voiceBusy = false;", "return;"]);
+    in_order(starting, &["hurry = false;", "toLine = false;"]);
+    let eye = between(&js, "eyeButton.addEventListener(\"click\"", "});");
+    assert!(eye.contains("startRecording()"));
+}
+
+#[test]
+fn the_bottom_part_keeps_its_height_while_writing_and_stays_above_the_keyboard() {
+    let site = start("steady", &two_apps("steady"), &[]);
+    let js = site.get("/_lorisse/talk.js").text();
+    let css = site.get("/_lorisse/talk.css").text();
+    for word in [
+        "window.visualViewport",
+        "if (viewport) {",
+        "viewport.addEventListener(\"resize\", keepAbove)",
+        "viewport.addEventListener(\"scroll\", keepAbove)",
+        "\"--lt-visible\"",
+        "if (height === roomGiven) return;",
+        "heardLine.style.height = field.offsetHeight + \"px\"",
+        "if (field.hidden) return;",
+        "field.readOnly = on;",
+        "sendButton.addEventListener(\"mousedown\"",
+    ] {
+        assert!(js.contains(word), "the script lacks {word}");
+    }
+    assert!(!js.contains("field.disabled"), "a disabled field closes the tablet's keyboard");
+    let answer = between(&css, "#lorisse-talk .lt-last-answer {", "}");
+    assert!(answer.contains("min-height: 6em; max-height: 6em;"), "the answer's four lines are not reserved: {answer}");
+    assert!(between(&css, "#lorisse-talk .lt-last-mine {", "}").contains("min-height: 1.5em;"));
+    assert!(between(&css, "#lorisse-talk .lt-voice-line {", "}").contains("min-height: 1.5em;"));
+    assert!(css.contains("#lorisse-talk .lt-voice-line[hidden] { display: block; visibility: hidden; }"));
+    assert!(between(&css, "#lorisse-talk .lt-state {", "}").contains("min-height: 1.5em;"));
+    assert!(!css.contains(".lt-last-answer:empty") && !css.contains(".lt-last-mine:empty"), "an empty answer still folds");
+    let field = between(&css, "#lorisse-talk textarea {", "}");
+    assert!(field.contains("max-height: 33vh; max-height: calc(var(--lt-visible, 100vh) / 3);"), "{field}");
+    assert!(css.contains("max-height: 90vh; max-height: calc(var(--lt-visible, 100vh) * .9);"));
+    assert!(css.contains("position: fixed; left: 0; right: 0; bottom: 0;"), "no fallback where visualViewport is missing");
+}
+
 #[test]
 fn nothing_is_written_and_no_sentence_nor_answer_is_printed() {
     let apps = two_apps("keeps");
