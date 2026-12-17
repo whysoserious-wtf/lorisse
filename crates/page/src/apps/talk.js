@@ -820,6 +820,8 @@ function voice(eyeButton, voiceLine, field, post, face, fitField, hearMost) {
       let context, source, processor;
       try {
         context = new AudioContext();
+        // Made after a wait, a browser may start it suspended: it would record nothing.
+        if (context.state === "suspended") context.resume().catch(() => {});
         source = context.createMediaStreamSource(stream);
         processor = context.createScriptProcessor(4096, 1, 1);
       } catch (error) {
