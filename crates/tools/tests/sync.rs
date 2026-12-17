@@ -280,6 +280,174 @@ fn sync_c_4_4_a_merge_given_up_leaves_the_folder_byte_for_byte_and_sends_nothing
 }
 
 // ---------------------------------------------------------------------------------------------
+// sync C-4.10 notes of both machines on one piece kept, each once, by date; a change of one side
+// and a note of the other both kept; what changed differently on both given up; with a number
+// given twice in one sync; a failure midway puts everything back (8 checks)
+// ---------------------------------------------------------------------------------------------
+
+/// The text of M-0001 as the sample has it.
+const M1: &str = "The boiler has a yearly service contract. Its number is written on a sticker on the boiler's side.\n";
+
+/// A note written by hand at the end of a piece, its header's `updated:` set, in one commit.
+fn noted_by_hand(dir: &Path, rel: &str, updated: &str, lines: &str) {
+    let text = fs::read_to_string(dir.join(rel)).unwrap();
+    let at = text.find("updated: ").unwrap() + "updated: ".len();
+    let text = format!("{}{updated}{}{lines}", &text[..at], &text[at + 10..]);
+    fs::write(dir.join(rel), text).unwrap();
+    run_git(dir, &["commit", "-q", "-am", "a note by hand"]);
+}
+
+#[test]
+fn sync_c_4_10_a_note_on_each_machine_under_the_same_piece_both_kept_and_sent() {
+    let two = Two::new("notes_both");
+    two.here("note", r#"{"piece":"M-0001","text":"The sticker is faded."}"#);
+    two.there("note", r#"{"piece":"M-0001","text":"The contract renews in January."}"#);
+    two.there("sync", "{}");
+    let said = two.here("sync", "{}");
+    assert_eq!(
+        said,
+        "Synced with your own remotes, one line a repository:\n- home: changes arrived, no new piece, changes left, no new piece. M-0001: the notes of both machines kept."
+    );
+    let page = two.read(&two.here, "memories/M-0001.md");
+    let (here, there) = (page.find(": The sticker is faded.\n").unwrap(), page.find(": The contract renews in January.\n").unwrap());
+    assert!(page.contains(M1) && page.find(M1).unwrap() < here && here < there, "the text, then this machine's first on the same day: {page}");
+    assert_eq!(page.matches("- 20").count(), 2, "each once: {page}");
+    assert_eq!(remote_head(&two.remote), head(&two.here), "sent");
+    let back = two.there("sync", "{}");
+    assert!(back.ends_with("- home: changes arrived, no new piece, nothing left."), "{back}");
+    assert_eq!(two.read(&two.there, "memories/M-0001.md"), page, "the other copy gets the same file");
+}
+
+#[test]
+fn sync_c_4_10_notes_are_kept_in_the_order_of_their_dates_and_the_later_update() {
+    let two = Two::new("notes_dated");
+    noted_by_hand(&two.here, "memories/M-0001.md", "2031-05-03", "- 2031-05-03: The third, here.\n");
+    let there_lines = "- 2031-05-01: The first, there.\n- 2031-05-03: The third, there.\n";
+    noted_by_hand(&two.there, "memories/M-0001.md", "2031-05-02", there_lines);
+    two.there("sync", "{}");
+    let said = two.here("sync", "{}");
+    assert!(said.ends_with(" M-0001: the notes of both machines kept."), "{said}");
+    let page = two.read(&two.here, "memories/M-0001.md");
+    let want = format!("updated: 2031-05-03\nstatus: sorted\nlinks: []\n---\n{M1}- 2031-05-01: The first, there.\n- 2031-05-03: The third, here.\n- 2031-05-03: The third, there.\n");
+    assert!(page.ends_with(&want), "{page}");
+}
+
+#[test]
+fn sync_c_4_10_the_same_note_on_both_machines_is_one_line() {
+    let two = Two::new("notes_same");
+    two.here("note", r#"{"piece":"M-0001","text":"A new sticker was asked for."}"#);
+    two.here("note", r#"{"piece":"M-0001","text":"The sticker is faded."}"#);
+    two.there("note", r#"{"piece":"M-0001","text":"The sticker is faded."}"#);
+    two.there("sync", "{}");
+    let said = two.here("sync", "{}");
+    assert!(said.ends_with(" M-0001: the notes of both machines kept."), "{said}");
+    let page = two.read(&two.here, "memories/M-0001.md");
+    assert_eq!(page.matches("The sticker is faded.").count(), 1, "{page}");
+    assert!(page.find("A new sticker was asked for.") < page.find("The sticker is faded."), "{page}");
+}
+
+#[test]
+fn sync_c_4_10_a_title_changed_on_one_machine_and_a_note_on_the_other_are_both_kept() {
+    let two = Two::new("notes_title");
+    two.here("note", r#"{"piece":"M-0001","text":"The sticker is faded."}"#);
+    let changed = two.there("change", r#"{"piece":"M-0001","title":"The boiler's yearly contract"}"#);
+    assert!(!changed.contains("nothing was written"), "{changed}");
+    two.there("sync", "{}");
+    let said = two.here("sync", "{}");
+    assert!(said.ends_with(" M-0001: the changes of both machines kept."), "{said}");
+    let page = two.read(&two.here, "memories/M-0001.md");
+    assert!(page.contains("title: The boiler's yearly contract\n") && page.contains(": The sticker is faded.\n"), "{page}");
+    let back = two.there("sync", "{}");
+    assert!(back.ends_with("nothing left."), "{back}");
+    assert_eq!(two.read(&two.there, "memories/M-0001.md"), page);
+}
+
+/// Sync on `here` gives up: the piece named, the folder byte for byte as it was, nothing sent.
+fn given_up(two: &Two, named: &str) {
+    let before = files_of(&two.here);
+    let (mine, theirs) = (head(&two.here), remote_head(&two.remote));
+    let said = two.here("sync", "{}");
+    assert!(said.contains(&format!("not brought together, because both machines changed {named}")) && said.contains("nothing was sent"), "{said}");
+    assert_eq!(files_of(&two.here), before);
+    assert_eq!((head(&two.here), remote_head(&two.remote)), (mine, theirs));
+    assert_eq!(run_git(&two.here, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn sync_c_4_10_a_title_changed_differently_on_both_machines_is_given_up() {
+    let two = Two::new("notes_titles");
+    two.here("change", r#"{"piece":"M-0001","title":"The boiler's yearly contract"}"#);
+    two.here("note", r#"{"piece":"M-0001","text":"The sticker is faded."}"#);
+    two.there("change", r#"{"piece":"M-0001","title":"The service contract"}"#);
+    two.there("note", r#"{"piece":"M-0001","text":"It renews in January."}"#);
+    two.there("sync", "{}");
+    given_up(&two, "M-0001 \"The boiler's yearly contract\"");
+}
+
+#[test]
+fn sync_c_4_10_notes_on_both_and_a_line_of_the_text_changed_differently_is_given_up() {
+    let two = Two::new("notes_text");
+    two.here("change", r#"{"piece":"M-0002","text":"Serviced in March, a new valve fitted."}"#);
+    two.here("note", r#"{"piece":"M-0002","text":"The valve was ordered."}"#);
+    two.there("change", r#"{"piece":"M-0002","text":"Serviced in March, nothing to repair."}"#);
+    two.there("note", r#"{"piece":"M-0002","text":"Next service in March."}"#);
+    two.there("sync", "{}");
+    given_up(&two, "M-0002 \"Boiler serviced in March\"");
+}
+
+/// Both machines file M-0007 and note M-0001 and M-0002; here M-0002 also links to its M-0007.
+fn notes_and_twin(tag: &str) -> Two {
+    let two = Two::new(tag);
+    two.here("remember", &memory_args("The fence", "Painted in May."));
+    two.here("link", r#"{"from":"M-0002","to":"M-0007"}"#);
+    for piece in ["M-0001", "M-0002"] {
+        two.here("note", &format!(r#"{{"piece":"{piece}","text":"Seen here."}}"#));
+        two.there("note", &format!(r#"{{"piece":"{piece}","text":"Seen there."}}"#));
+    }
+    two.there("remember", &memory_args("The gutter", "Cleaned in October."));
+    two.there("sync", "{}");
+    two
+}
+
+#[test]
+fn sync_c_4_10_a_number_given_twice_and_notes_of_both_are_resolved_in_one_sync_the_links_following() {
+    let two = notes_and_twin("notes_twin");
+    let said = two.here("sync", "{}");
+    assert_eq!(
+        said,
+        "Synced with your own remotes, one line a repository:\n- home: 1 piece arrived (1 in home), 1 piece left. M-0007 here is now M-0008: the other machine had filed an M-0007. M-0001: the notes of both machines kept. M-0002: the notes of both machines kept."
+    );
+    let linking = two.read(&two.here, "memories/M-0002.md");
+    assert!(linking.contains("links: [M-0001, M-0008]") && linking.contains(": Seen here.\n") && linking.contains(": Seen there.\n"), "{linking}");
+    assert!(two.read(&two.here, "memories/M-0008.md").contains("Painted in May."));
+    assert!(two.read(&two.here, "memories/M-0007.md").contains("Cleaned in October."));
+    assert_eq!(remote_head(&two.remote), head(&two.here), "sent");
+    two.there("sync", "{}");
+    for rel in ["memories/M-0001.md", "memories/M-0002.md", "memories/M-0008.md"] {
+        assert_eq!(two.read(&two.there, rel), two.read(&two.here, rel), "{rel}");
+    }
+}
+
+#[test]
+fn sync_c_4_10_a_failure_midway_puts_everything_back() {
+    let two = notes_and_twin("notes_fails");
+    let hook = two.here.join(".git").join("hooks").join("commit-msg");
+    fs::write(&hook, "#!/bin/sh\nif grep -q '^sync: in step' \"$1\"; then exit 1; fi\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let before = files_of(&two.here);
+    let (mine, theirs) = (head(&two.here), remote_head(&two.remote));
+    let said = two.here("sync", "{}");
+    assert!(said.ends_with("- home: stopped, because the merge could not be committed; nothing was changed here."), "{said}");
+    assert_eq!(files_of(&two.here), before, "the folder as it was, the renumbering taken back");
+    assert_eq!((head(&two.here), remote_head(&two.remote)), (mine, theirs));
+    assert_eq!(run_git(&two.here, &["status", "--porcelain"]), "");
+}
+
+// ---------------------------------------------------------------------------------------------
 // sync C-4.5 a remote path that does not exist; the environment forbids a terminal question
 // (2 checks)
 // ---------------------------------------------------------------------------------------------

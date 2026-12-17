@@ -10,6 +10,7 @@ What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
 - **remote**: the place the person set for a repository's history (a GitHub repository, a folder on a disk); git's own setting.
 - **in step**: this machine and the remote hold the same history.
 - **twin**: a piece filed here and not yet sent whose number the other machine gave too; it is given the next free number here.
+- **note**: a line `- YYYY-MM-DD: text` at the end of a memory's or a person's text, as `note` writes it.
 - **automatic**: the line `sync: auto` in the root's `config.yaml`.
 - **main branch**: the branch the remote names as its own; a session's own branch (the Claude app's cloud makes one per session) is synced with it, not with itself.
 
@@ -19,7 +20,8 @@ What it promises: `CONTRACT.md`. How that is checked: `VALIDATION.md`.
 sync/
 ├── mod.rs       the tool, the repositories listed, auto written, what plop says, what undo refuses
 ├── steps.rs     one repository: its remote and branch, the fetch, a fast-forward or a send, the words
-└── merge.rs     both sides moved: the files changed on both sorted, the twins renumbered, one merge
+├── merge.rs     both sides moved: the files changed on both sorted, the twins renumbered, one merge
+└── notes.rs     a memory or a person changed on both sides, brought together when nothing is guessed
 ```
 
 ## The flow
@@ -30,7 +32,7 @@ sync ─▶ repositories ─▶ fetch ─▶ in step | fast-forward | send | mer
 
 1. **sync ─▶ repositories**: the root, then each row of `config.yaml` that keeps its own history on this machine; a row not here is one line.
 2. **fetch ─▶ …**: the branch is compared with the remote's as fetched: ahead, behind, or both. On a session's own branch, the remote's branch compared with is its main one.
-3. **merge**: checked first, nothing written; then the twins renumbered in one commit, `git merge --no-commit`, the counters and the days' pages written, one commit by Lorisse.
+3. **merge**: checked first, nothing written; then the twins renumbered in one commit, `git merge --no-commit`, the counters, the days' pages and the pieces both machines noted written, one commit by Lorisse. A failure at any point takes the merge and the renumbering back.
 4. **send**: `git push` of the branch, to the remote's main branch from a session's own; a refusal is said, never an error. When the remote refuses its main branch, the send goes to the session's own and the line names it.
 
 ## The API
@@ -64,7 +66,9 @@ The choices of this build, for whoever works on the code. The contract does not 
 - After a refusal, each sync from that session tries the main branch again; until it is accepted, its pieces are counted as left and the refusal said again.
 - A piece, when counted: a `.md` file under a folder the settings name as a layer, or under the inbox. Its repository of the memory: the row whose folder holds it, else the root's name.
 - A twin: a piece added here whose number the other side's tree holds, or that its counters gave since the two sides parted. Its new number is one above the highest of both counters and of every number in both trees.
-- Files changed on both sides: `ids.json` takes the highest value of each prefix; a day's page keeps the other's text, then this machine's lines not already there, and the later `updated:`; every other file gives the merge up.
+- Files changed on both sides: `ids.json` takes the highest value of each prefix; a day's page keeps the other's text, then this machine's lines not already there, and the later `updated:`; a memory or a person (the kinds `note` writes under) goes through `notes.rs`; every other file gives the merge up.
+- A memory or a person changed on both sides (C-4.10), read as text against the common commit, never through git's own merge: its text is kept when it is the same on both sides; otherwise each side's text must be the common text followed by lines `- YYYY-MM-DD: text` only, and the result is the common text, then every such line of both, two identical lines one, sorted by date with a stable sort, this machine's first on the same date. The header is taken key by key (a key with its following indented or list lines): the same on both, or changed on one side only, takes that value; `updated:` changed on both takes the later; any other key changed differently on both, a line of the text changed or removed, or a result that no longer reads as a piece gives the merge up (C-4.4). The answer says `<number>: the notes of both machines kept.` when both added notes, `<number>: the changes of both machines kept.` otherwise.
+- A piece that links to a renumbered twin and that the other side changed too is checked as it will be after the renumbering; it is brought together by the same rule, or the merge is given up.
 - The commits of a sync carry `job: sync`: `sync(<new>): numbered anew, …` and `sync: in step with <remote>/<branch synced with>, from <id>`. Undo refuses them. The setting's commit is `sync: automatic, on the person's word`, `job: plugin`, which undo takes back.
 - `plop` knows whether a repository has a remote by reading its `.git/config`, with no program started; it counts the changes not sent against the remote's branch as last fetched.
 - Links to a twin are rewritten in the pieces of its own repository only.

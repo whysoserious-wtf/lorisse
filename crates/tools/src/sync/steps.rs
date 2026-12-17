@@ -49,6 +49,8 @@ pub(crate) struct Moved {
     pub(crate) went: bool,
     /// Each number given anew here: the old, the new.
     pub(crate) renumbered: Vec<(String, String)>,
+    /// Each piece both machines changed and that was brought together, said whole.
+    pub(crate) joined: Vec<String>,
     /// What was to leave could not be sent.
     pub(crate) not_sent: bool,
     /// The remote refused its main branch: that branch, and the session's own the pieces went to.
@@ -350,8 +352,10 @@ impl Moved {
         }
     }
 
+    /// What was renumbered, then the pieces brought together, each a sentence after a space.
     fn renumbered_words(&self) -> String {
-        self.renumbered.iter().map(|(old, new)| format!(" {}", renumbered_sentence(old, new))).collect()
+        let renumbered = self.renumbered.iter().map(|(old, new)| format!(" {}", renumbered_sentence(old, new)));
+        renumbered.chain(self.joined.iter().map(|j| format!(" {j}"))).collect()
     }
 }
 

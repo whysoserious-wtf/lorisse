@@ -1,8 +1,9 @@
 //! Both sides moved. Checked first, nothing written: each file changed on both sides is a
 //! counter (the highest value kept), a day's journal page (the lines of both), a piece filed
 //! here whose number the other machine gave too (given the next free number here first, in one
-//! commit), or anything else, which gives the merge up. Then one merge commit signed as
-//! Lorisse's, sent to the remote's branch synced with (its main one, from a session's own).
+//! commit), a memory or a person both only added to (`notes.rs`), or anything else, which gives
+//! the merge up. Then one merge commit signed as Lorisse's, sent to the remote's branch synced
+//! with (its main one, from a session's own).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -11,6 +12,7 @@ use std::path::Path;
 use lorisse_store::remote::{git_in, Signed};
 use lorisse_store::{key, Layer, Piece, PieceId, Value, IDS_FILE};
 
+use super::notes::brought;
 use super::steps::{counter_map, counter_text, git, is_piece, numbered, pieces, push, rev, Link, Moved, Outcome};
 use super::{Folder, Repo, SYNC_JOB};
 use crate::first_day::is_date;
@@ -155,26 +157,43 @@ pub(crate) fn together(repo: &Repo, folder: &Folder, link: &Link, head: &str, th
         })
         .collect();
     let in_plan = |p: &str| plan.iter().any(|t| t.path == p || p.starts_with(&format!("{}/", sidecar(&t.path))));
-    let mut both_counters = Vec::new();
-    let mut days = Vec::new();
+    let mut settle = Settle::default();
     let mut conflicts = Vec::new();
     for (path, status) in &mine {
         if !other.contains_key(path) || blob(dir, head, path) == blob(dir, theirs, path) {
             continue;
         }
         if is_counter(path) {
-            both_counters.push(path.clone());
+            settle.counters.push(path.clone());
         } else if is_day(path, folder) {
-            days.push(path.clone());
-        } else if !(*status == 'A' && in_plan(path)) {
+            settle.days.push(path.clone());
+        } else if *status == 'A' && in_plan(path) {
+            continue;
+        } else if joins(dir, folder, &base, show(dir, head, path), theirs, path) {
+            settle.noted.push(path.clone());
+        } else {
             conflicts.push(path.clone());
         }
     }
     let holders: Vec<String> = match plan.is_empty() {
         true => Vec::new(),
-        false => my_tree.iter().filter(|p| is_piece(p, folder) && !in_plan(p) && links_to(dir, p, &plan)).cloned().collect(),
+        false => my_tree.iter().filter(|p| is_piece(p, folder) && !in_plan(p)).cloned().collect(),
     };
-    conflicts.extend(holders.iter().filter(|h| other.contains_key(*h)).cloned());
+    let mut linking = Vec::new();
+    for holder in holders {
+        let Some(text) = relinked(dir, &holder, &plan) else { continue };
+        // A piece that links to a renumbered one and that the other side changed too is brought
+        // together as it will be after the renumbering, or not at all.
+        if other.contains_key(&holder) {
+            match joins(dir, folder, &base, Some(text), theirs, &holder) {
+                true if !settle.noted.contains(&holder) => settle.noted.push(holder.clone()),
+                true => {}
+                false => conflicts.push(holder.clone()),
+            }
+        }
+        linking.push(holder);
+    }
+    let holders = linking;
     conflicts.sort();
     conflicts.dedup();
     if !conflicts.is_empty() {
@@ -198,22 +217,71 @@ pub(crate) fn together(repo: &Repo, folder: &Folder, link: &Link, head: &str, th
             return Outcome::Stopped(why);
         }
     }
-    if let Err(why) = merge(dir, folder, link, head, theirs, &both_counters, &days) {
-        back(dir, head);
-        return Outcome::Stopped(why);
-    }
+    let labels: Vec<String> = settle.noted.iter().map(|p| label(repo, head, p)).collect();
+    let both_noted = match merge(dir, folder, link, head, theirs, &base, &settle) {
+        Ok(both) => both,
+        Err(why) => {
+            back(dir, head);
+            return Outcome::Stopped(why);
+        }
+    };
+    let joined = settle
+        .noted
+        .iter()
+        .zip(labels)
+        .map(|(path, label)| match both_noted.contains(path) {
+            true => format!("{label}: the notes of both machines kept."),
+            false => format!("{label}: the changes of both machines kept."),
+        })
+        .collect();
     let sent = push(dir, link);
-    Outcome::Moved(Moved { arrived, came: true, left, went: true, renumbered, ..Moved::default() }.sent(sent, link))
+    Outcome::Moved(Moved { arrived, came: true, left, went: true, renumbered, joined, ..Moved::default() }.sent(sent, link))
 }
 
-/// Whether a piece of this machine links to a piece given a new number.
-fn links_to(dir: &Path, path: &str, plan: &[Twin]) -> bool {
-    let Ok(text) = fs::read_to_string(dir.join(path)) else { return false };
-    if !plan.iter().any(|t| text.contains(&t.old.to_string()) || text.contains(&t.old_label())) {
+/// The files changed on both sides that the merge writes itself.
+#[derive(Default)]
+struct Settle {
+    counters: Vec<String>,
+    days: Vec<String>,
+    /// The pieces of C-4.10.
+    noted: Vec<String>,
+}
+
+/// Whether a piece is a memory or a person: the kinds `note` writes under.
+fn carries_notes(path: &str, folder: &Folder) -> bool {
+    let mut segments: Vec<&str> = path.split('/').collect();
+    segments.pop();
+    segments.iter().any(|s| matches!(folder.config.layer_of(s), Some(Layer::Memory | Layer::Person)))
+}
+
+/// Whether a piece changed on both sides is brought together without a guess (C-4.10), with
+/// `mine` as this machine's text.
+fn joins(dir: &Path, folder: &Folder, base: &str, mine: Option<String>, theirs: &str, path: &str) -> bool {
+    if !carries_notes(path, folder) {
         return false;
     }
-    let Ok(mut piece) = Piece::parse(Path::new(path), &text) else { return false };
-    relink(&mut piece, plan)
+    let (Some(b), Some(m), Some(t)) = (show(dir, base, path), mine, show(dir, theirs, path)) else { return false };
+    brought(&b, &m, &t).is_some_and(|j| Piece::parse(Path::new(path), &j.text).is_ok())
+}
+
+/// How the answer names a piece brought together: its number, or `people/sam-example`.
+fn label(repo: &Repo, head: &str, path: &str) -> String {
+    if repo.hidden {
+        return "a piece".to_string();
+    }
+    let text = show(&repo.dir, head, path).unwrap_or_default();
+    let id = Piece::parse(Path::new(path), &text).ok().and_then(|p| p.id().map(|i| i.to_string()));
+    id.unwrap_or_else(|| named(path))
+}
+
+/// A piece of this machine that links to a piece given a new number, as it will be written.
+fn relinked(dir: &Path, path: &str, plan: &[Twin]) -> Option<String> {
+    let text = fs::read_to_string(dir.join(path)).ok()?;
+    if !plan.iter().any(|t| text.contains(&t.old.to_string()) || text.contains(&t.old_label())) {
+        return None;
+    }
+    let mut piece = Piece::parse(Path::new(path), &text).ok()?;
+    relink(&mut piece, plan).then(|| piece.render())
 }
 
 /// The piece's links, and the memory it is retired behind, turned to the new numbers; whether
@@ -394,9 +462,10 @@ fn files_under(dir: &Path) -> Vec<String> {
     out
 }
 
-/// The merge of the remote's branch, the counters and the days' pages settled, one commit by
-/// Lorisse; an error leaves the merge for `back` to take away.
-fn merge(dir: &Path, folder: &Folder, link: &Link, head: &str, theirs: &str, counters: &[String], days: &[String]) -> Result<(), String> {
+/// The merge of the remote's branch, the counters, the days' pages and the pieces of C-4.10
+/// settled, one commit by Lorisse; the pieces both machines added notes to. An error leaves the
+/// merge for `back` to take away.
+fn merge(dir: &Path, folder: &Folder, link: &Link, head: &str, theirs: &str, base: &str, files: &Settle) -> Result<BTreeSet<String>, String> {
     let lorisse = |args: &[&str]| git_in(dir, args, Signed::Lorisse);
     let _ = lorisse(&["merge", "--no-ff", "--no-commit", "--quiet", theirs]);
     if rev(dir, "MERGE_HEAD").is_none() {
@@ -404,8 +473,10 @@ fn merge(dir: &Path, folder: &Folder, link: &Link, head: &str, theirs: &str, cou
     }
     let unmerged = git(dir, &["diff", "--name-only", "--diff-filter=U", "-z"]).unwrap_or_default();
     let mut settle: BTreeSet<String> = unmerged.split('\0').filter(|p| !p.is_empty()).map(String::from).collect();
-    settle.extend(counters.iter().cloned());
-    settle.extend(days.iter().cloned());
+    settle.extend(files.counters.iter().cloned());
+    settle.extend(files.days.iter().cloned());
+    settle.extend(files.noted.iter().cloned());
+    let mut both_noted = BTreeSet::new();
     for path in &settle {
         let (ours, other) = (show(dir, "HEAD", path), show(dir, theirs, path));
         let text = if is_counter(path) {
@@ -421,6 +492,18 @@ fn merge(dir: &Path, folder: &Folder, link: &Link, head: &str, theirs: &str, cou
                 (Some(one), None) | (None, Some(one)) => one,
                 (None, None) => continue,
             }
+        } else if files.noted.contains(path) {
+            let joined = match (show(dir, base, path), ours, other) {
+                (Some(b), Some(m), Some(t)) => brought(&b, &m, &t),
+                _ => None,
+            };
+            let Some(joined) = joined.filter(|j| Piece::parse(Path::new(path), &j.text).is_ok()) else {
+                return Err(format!("because {path} could not be brought together"));
+            };
+            if joined.both_noted {
+                both_noted.insert(path.clone());
+            }
+            joined.text
         } else {
             return Err(format!("because git could not bring {path} together"));
         };
@@ -433,7 +516,8 @@ fn merge(dir: &Path, folder: &Folder, link: &Link, head: &str, theirs: &str, cou
     }
     let subject = format!("sync: in step with {}/{}, from {}", link.remote, link.target(), short(head));
     let body = body();
-    lorisse(&["commit", "--quiet", "-m", &subject, "-m", &body]).map(|_| ()).map_err(|_| "because the merge could not be committed".to_string())
+    lorisse(&["commit", "--quiet", "-m", &subject, "-m", &body]).map_err(|_| "because the merge could not be committed".to_string())?;
+    Ok(both_noted)
 }
 
 fn short(id: &str) -> String {
@@ -473,7 +557,7 @@ pub(crate) fn joined_day(theirs: &str, mine: &str) -> String {
 }
 
 /// A page's header, its fences included, and its text.
-fn split_head(text: &str) -> (&str, &str) {
+pub(crate) fn split_head(text: &str) -> (&str, &str) {
     if !text.starts_with("---") {
         return ("", text);
     }
