@@ -6,6 +6,7 @@
 //! a time, never asking at a terminal.
 
 mod merge;
+mod notes;
 mod steps;
 
 use std::fs;

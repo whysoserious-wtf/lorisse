@@ -50,6 +50,17 @@ This part is validated two ways:
   3. On `there`, type "Sync my memory".
      - See: "not brought together, because both machines changed M-0002 "Boiler serviced in March"; both versions are kept".
 
+- [ ] **H-5** A note added on each machine under the same memory: both are kept, in one sync.
+  It proves C-4.10: two machines that only added to a memory never stop the sync.
+  1. On `here`, type "Note on M-0001: the sticker is faded".
+     - See: a line that says M-0001 is noted.
+  2. On `there`, type "Note on M-0001: the contract renews in January, then sync my memory".
+     - See: a line that says M-0001 is noted, then "nothing arrived, changes left, no new piece."
+  3. On `here`, type "Sync my memory".
+     - See: "M-0001: the notes of both machines kept."
+  4. On `here`, type "Read M-0001".
+     - See: its text, then the sticker's note, then the contract's note, each once.
+
 ## For the gate: one row a promise
 
 For the gate, which checks that each promise of the contract has one row here, and for the assistant; nothing here is yours to read.
@@ -59,7 +70,8 @@ For the gate, which checks that each promise of the contract has one row here, a
 | C-4.1 | arrived, left, nothing new, no remote; a repository that keeps its own history, synced with its own remote; a drawer made inside it, leaving and arriving with it, its row with it | 6 checks · writes | H-2 |
 | C-4.2 | the number, a link rewritten, an attached file's folder | 3 checks · writes | H-3 |
 | C-4.3 | new pieces on both sides in one merge by Lorisse that undo never takes back, the counters, the journal's day | 3 checks · writes | — |
-| C-4.4 | the same piece named; the folder byte for byte as before, nothing sent | 2 checks · writes | H-4 |
+| C-4.4 | the same piece's text changed on both sides, not brought together by C-4.10: named; the folder byte for byte as before, nothing sent | 2 checks · writes | H-4 |
+| C-4.10 | a note on each machine under one piece both kept, sent, the other copy the same file; notes in date order and the later `updated:`; the same note once; a title changed on one side and a note on the other both kept; a title changed differently given up, the piece named, the folder as it was; notes on both and a line of the text changed differently given up; a number given twice and notes on both resolved in one sync, the links following; a failure midway puts the folder back | 8 checks · writes | H-5 |
 | C-4.5 | a remote path that does not exist; the environment forbids a terminal question | 2 checks · output | — |
 | C-4.6 | the line written as text, `plop` arrives, a filing sent, a send that fails does not fail the filing | 4 checks · writes | H-1, H-2 |
 | C-4.7 | no network in the program's sources, the new folder included; git the only program started | 1 check · the program's sources | — |
