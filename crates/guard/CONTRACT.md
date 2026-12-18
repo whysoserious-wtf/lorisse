@@ -31,9 +31,9 @@ Does not:
 We want the person to say once what runs without asking, in a file of theirs that follows their memory to every machine.
 
 - **C-4.1** The rules are one file, `rules.yaml`, at the root of the memory folder: three lists, pass, ask and never, each naming tools under the service they belong to. It is read at each call: a change holds from the next call on.
-- **C-4.2** A folder without that file is ruled by the plugin's first set: Lorisse's own tools pass, and every other call is left to the Claude app. The first set is a file of the plugin the person can copy into their folder and change.
+- **C-4.2** A folder without that file is ruled by the plugin's first set: Lorisse's own tools pass, what C-7.1 names is refused, and every other call is left to the Claude app. The first set is a file of the plugin the person can copy into their folder and change.
 - **C-4.3** A tool named in two lists takes the strictest: never, then ask, then pass.
-- **C-4.4** A call no rule names is left to the Claude app, as if there were no guard.
+- **C-4.4** A call no rule names, and that C-7.1 does not refuse, is left to the Claude app, as if there were no guard.
 - **C-4.5** A tool of Lorisse's own that the person's file does not name is ruled by the first set: a tool a new version brings passes without the person having to add it to a file written before. A tool of Lorisse's the person's file names, under any list, follows the person's file.
 
 ## 5. The answer
