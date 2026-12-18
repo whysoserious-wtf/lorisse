@@ -9,6 +9,7 @@ You talk with Claude as usual. When something matters (a decision, a date, what 
 - **Yours**: plain files in your folder, readable without Lorisse. Nothing leaves your machine unless you turn sync on, and then only to a repository of your own.
 - **Safe to try**: every change is one step in the folder's history, and "undo that" takes it back.
 - **Quiet**: you write once which tools may run without asking; Lorisse's own do.
+- **Small apps of your own**: say "make me an app for my books" and Lorisse writes, in plain words, what the app will do; on your yes she builds it as a page of yours, from what she remembers and nothing else. No code to read.
 - **Set up once**: a page of yours says who you are and how you like to be answered; say "Lorisse" or "plop" and the conversation starts from it.
 
 It runs where Claude can start a program on your machine: the Code tab and Cowork. A plain chat cannot reach it.
