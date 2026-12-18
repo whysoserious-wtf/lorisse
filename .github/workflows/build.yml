@@ -150,19 +150,37 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: main
+          fetch-depth: 0
+      # A build run again late must never write its programs over a newer build's.
+      - name: Stop when a newer build already placed its programs
+        id: newer
+        shell: bash
+        run: |
+          last=$(git log -1 --format=%s --grep='^the programs built from ' | sed -E 's/^the programs built from ([0-9a-f]+).*/\1/')
+          if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null; then
+            full=$(git rev-parse "$last^{commit}")
+            if [ "$full" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$full"; then
+              echo "::notice::The programs in place were built from $last, newer than ${GITHUB_SHA::7}: nothing written."
+              echo "stop=yes" >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - uses: actions/download-artifact@v4
+        if: steps.newer.outputs.stop != 'yes'
         with:
           name: lorisse-mac
           path: plugin/server
       - uses: actions/download-artifact@v4
+        if: steps.newer.outputs.stop != 'yes'
         with:
           name: lorisse-windows
           path: plugin/server
       - uses: actions/download-artifact@v4
+        if: steps.newer.outputs.stop != 'yes'
         with:
           name: lorisse-linux
           path: plugin/server
       - name: Commit the launcher and the four programs when they changed
+        if: steps.newer.outputs.stop != 'yes'
         run: |
           cp crates/tools/launcher.sh plugin/server/lorisse
           chmod +x plugin/server/lorisse plugin/server/lorisse-mac plugin/server/lorisse-linux-x86_64 plugin/server/lorisse-linux-arm64
