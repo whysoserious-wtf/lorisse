@@ -54,7 +54,7 @@ fn a_rule_nobody_has_is_ignored() {
     );
     let here = Some(folder.path());
     assert_eq!(decision(&ask("mcp__claude_ai_Dropbox__fetch", here)).as_deref(), Some("allow"));
-    assert_eq!(ask("mcp__claude_ai_Dropbox__delete", here), None);
+    assert_eq!(ask("mcp__claude_ai_Dropbox__move", here), None);
 }
 
 // Any input, whatever its shape, gets an answer or nothing, and never a panic.

@@ -26,6 +26,42 @@ pub(crate) fn ruled(root: &Path) -> String {
     }
 }
 
+/// The line `plop` adds after what the rules rule: the tool that says them in full.
+pub const RULES_TOOL_LINE: &str = "To say what runs by itself, what asks the person first and what never happens, call rules.";
+
+/// `rules`: the rules in force, three short lists, as the guard judges them (C-7.3).
+pub(crate) fn said(folder: Option<&Path>) -> Answer {
+    let said = lorisse_guard::said(folder);
+    let mut lines = vec!["Say these three lists to the person in their language, in plain words.".to_string()];
+    if let Some(why) = &said.unreadable {
+        lines.push(format!("Your rules file ({RULES_FILE}) cannot be read ({why}): until it is mended, every call of a connector or of Lorisse asks you first."));
+        lines.push("Runs by itself:\n- nothing".to_string());
+        lines.push("Asks you first:\n- every tool of a connector or of Lorisse".to_string());
+        lines.push(format!("Never happens:\n- nothing, until {RULES_FILE} is mended"));
+        return Answer::ok(lines.join("\n\n"));
+    }
+    lines.push(match said.yours {
+        true => format!("As your rules file ({RULES_FILE}, in your memory folder) and the plugin's first set say:"),
+        false => format!("You have no rules file ({RULES_FILE}) yet: the plugin's first set holds."),
+    });
+    let of = |list: List| said.lists.iter().find(|(l, _)| *l == list).map(|(_, s)| s.clone()).unwrap_or_default();
+    let block = |title: &str, services: Vec<(String, Vec<String>)>, extra: Vec<String>| {
+        let mut block = vec![format!("{title}:")];
+        block.extend(services.iter().map(|(service, tools)| format!("- {service}: {}", tools.join(", "))));
+        block.extend(extra);
+        if block.len() == 1 {
+            block.push("- nothing".to_string());
+        }
+        block.join("\n")
+    };
+    lines.push(block("Runs by itself", of(List::Pass), Vec::new()));
+    let file = format!("- a change of your rules file ({RULES_FILE}) by one of the Claude app's file tools");
+    lines.push(block("Asks you first", of(List::Ask), vec![file]));
+    lines.push(block("Never happens", of(List::Never), vec![format!("- {}", lorisse_guard::FRAME_LINE)]));
+    lines.push("A refusal is lifted one tool at a time: ask Lorisse to allow that one tool, and she writes the rule on your yes. Anything none of these lists names is left to the Claude app, as without Lorisse.".to_string());
+    Answer::ok(lines.join("\n\n"))
+}
+
 /// `- gmail: 7 tools pass; ask reply, forward`.
 fn service_line(service: &ServiceRuled) -> String {
     let parts: Vec<String> = service

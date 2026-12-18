@@ -40,7 +40,7 @@ fn without_a_memory_folder_the_first_set_lets_lorisse_pass() {
     let nowhere = folder("nowhere");
     let got = guard(&call("mcp__plugin_lorisse_lorisse__where"), &nowhere);
     assert!(got.contains(r#""permissionDecision":"allow""#), "{got}");
-    let other = guard(&call("mcp__claude_ai_Dropbox__delete"), &nowhere);
+    let other = guard(&call("mcp__claude_ai_Dropbox__list_folder"), &nowhere);
     assert!(other.trim().is_empty(), "{other}");
     let _ = fs::remove_dir_all(&nowhere);
 }

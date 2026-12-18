@@ -1,11 +1,11 @@
-//! Lorisse's plugin program: an MCP server over stdio, one JSON-RPC message a line, with four
-//! reading tools (`where`, `search`, `read`, `links`), thirteen writing tools (`remember`,
+//! Lorisse's plugin program: an MCP server over stdio, one JSON-RPC message a line, with five
+//! reading tools (`where`, `search`, `read`, `links`, `rules`), thirteen writing tools (`remember`,
 //! `note`, `link`, `attach`, `undo`, `start`, `import`, `change`, `retire`, `journal`, `drawer`,
 //! `move`, `rule`), each at most one commit by Lorisse through the store, and two that reach the
 //! person's own remotes: `sync`, and `plop`, which syncs first when sync is automatic.
 //! Each tool is declared read-only, writing, or reaching a remote.
 //! Started with the word `guard`, it is the plugin's guard instead: one tool call judged.
-//! Started with the word `sync`, it brings the memory in step once, as the tool, and ends.
+//! Started with `sync`, it syncs once, as the tool; with `check`, it tries the guard's frame; then ends.
 //! Started with `LORISSE_SEE`, every tool is held to those repositories (`shared::held`).
 //! Each subject is a folder of its own; what they share is `shared`.
 
@@ -47,10 +47,26 @@ fn guard() {
     }
 }
 
+/// The try of the frame: the guard asked for a fixed list of calls, none of them made; one line
+/// a call, then green or red. Exit 0 on green, 1 on red. Nothing written, no connection.
+fn check() -> i32 {
+    let folder = match folder::find() {
+        folder::Folder::At(path, _) => Some(path),
+        _ => None,
+    };
+    let tried = lorisse_guard::try_frame(folder.as_deref());
+    println!("{}", tried.text());
+    match tried.green {
+        true => 0,
+        false => 1,
+    }
+}
+
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("guard") {
-        guard();
-        return;
+    match std::env::args().nth(1).as_deref() {
+        Some("guard") => return guard(),
+        Some("check") => std::process::exit(check()),
+        _ => {}
     }
     // The limit of a held start, read once, here, and never again.
     shared::held::start();
@@ -144,6 +160,7 @@ fn answer(tool: &str, args: Option<&Json>) -> Json {
             "start" => first_day::start(args),
             "sync" => sync::call(args),
             "search" | "read" | "links" => reading::call(tool, arg),
+            "rules" => opening::rules_said(),
             "app_data" => shared::app::read(),
             "app_data_write" => shared::app::write(args),
             "app_data_row" => shared::app::row(args),
@@ -167,9 +184,9 @@ fn answer(tool: &str, args: Option<&Json>) -> Json {
 }
 
 /// Every tool, in the order `tools/list` gives them.
-const NAMES: [&str; 19] = [
+const NAMES: [&str; 20] = [
     "where", "plop", "search", "read", "links", "remember", "note", "link", "attach", "undo",
-    "start", "import", "change", "retire", "journal", "drawer", "move", "rule", "sync",
+    "start", "import", "change", "retire", "journal", "drawer", "move", "rule", "rules", "sync",
 ];
 
 /// What a tool does to the folder, as its annotations declare it.
@@ -239,7 +256,7 @@ fn card(name: &str, description: &str, args: &[Arg], does: Does) -> Json {
 
 const PIECE: &str = "a number such as M-0002, or a person's or a tag's name";
 
-/// Every tool this start declares: the nineteen, then the app's file's when the start names one.
+/// Every tool this start declares: the twenty, then the app's file's when the start names one.
 fn tool_list() -> Vec<Json> {
     let mut list = common_tools();
     if shared::app::declared("app_data") {
@@ -427,6 +444,12 @@ fn common_tools() -> Vec<Json> {
                 Arg("list", Of::Text, "pass, ask or never", true),
             ],
             Does::WritesOnce,
+        ),
+        card(
+            "rules",
+            "Says the person's rules as they stand, in three short lists: what runs by itself, what asks them first, what never happens, with how a refusal is lifted; read from their rules file and the plugin's first set exactly as the guard judges. Use it when the person asks what Lorisse may do without asking them, or what is allowed, and say the three lists in their language, in plain words.",
+            &[],
+            Does::Reads,
         ),
         card(
             "sync",

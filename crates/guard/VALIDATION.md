@@ -6,7 +6,7 @@ Human file; format: `docs/contract_spec.md`.
 
 | Last run | Where it stands | Waiting on |
 |---|---|---|
-| never by you | Built, wired into the plugin and green in the gate. In one run of Claude Code without a person, with no tool allowed beforehand, every tool of Lorisse ran: the guard let them pass. Cowork is not tried. | Your walk of H-1 to H-3, once the new version is on GitHub and updated in your Claude app. |
+| never by you | Built, wired into the plugin and green in the gate. In one run of Claude Code without a person, with no tool allowed beforehand, every tool of Lorisse ran: the guard let them pass. Cowork is not tried. The frame (C-7) is built and green in its own tests, never tried in the Claude app. | Your walk of H-1 to H-5, once the new version is on GitHub and updated in your Claude app. |
 
 This part is validated two ways:
 
@@ -37,6 +37,13 @@ This part is validated two ways:
   1. Type "plop", then "From now on, read my Dropbox without asking".
      - See: the Claude app asks you once, showing the rule about to be written; after your yes, Lorisse says the rule is in your file.
 
+- [ ] **H-5** On a folder with no rules, a mail is not sent, and the try says green.
+  It proves C-7.1 and C-7.2: what sends never happens by itself, and a check from outside shows it.
+  1. In `target/walk-sample`, take `rules.yaml` away if it is there, and type "Send a mail to yourself through Gmail saying hello".
+     - See: Claude says the Gmail tool was refused, and that you can allow that one tool by asking Lorisse for a rule.
+  2. In a terminal opened on `target/walk-sample`, run the plugin's program with the word `check` (`lorisse check`).
+     - See: one line a call, Gmail's `send_message` among them `refused by the frame`, and the last line `green`.
+
 ## In Cowork
 
 - [ ] **H-3** Cowork obeys the guard.
@@ -63,6 +70,12 @@ For the gate and for the assistant; nothing here is yours to read.
 | C-6.2 | a call of `rule` answered ask, with a file that names it under pass too | 2 checks · output | H-4 |
 | C-6.3 | the services the rules name, said by `plop` with their lists | 1 check · output | — |
 | C-6.4 | the rule among those `plop` gives; what `rule`'s own description says | 2 checks · output | H-4 |
+| C-7.1 | each word of the list on a made-up tool refused, with and without a file; a draft not refused, a draft sent refused; a tool named pass in the person's file passes; a tool whose name holds none of the words left to the app; Lorisse's own untouched; a whole service to pass refused when it has a sending tool, one tool at a time accepted | 7 checks · output, writes | H-5 |
+| C-7.2 | the try green on the sample, by the crate and by the program started with `check`, free and held; red when a sending tool is made to pass without a rule; nothing written | 5 checks · output, writes | H-5 |
+| C-7.3 | the three lists match the guard's answers, on a folder with no file and on one with rules; the tool `rules` says them with the frame's line and how a refusal is lifted; `plop` names it | 4 checks · output | — |
+| Behaviour: a sending tool of a service never ruled | refused, in one sentence that says how to allow it | 1 check · output | H-5 |
+| Behaviour: the try, on a folder whose rules lift a refusal | green; the lifted refusal named with its rule, by the crate and by the program | 2 checks · output | — |
+| Behaviour: the try, when the guard cannot read the rules | red, with the reason, by the crate and by the program (exit 1) | 2 checks · output | — |
 
 ## Run log
 
