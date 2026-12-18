@@ -54,10 +54,21 @@ We want nobody to learn a file's format to be left in peace: the first time a pe
 - **C-6.3** `plop` says which services the person's rules name, and under which list, so Claude knows what is ruled already.
 - **C-6.4** The rules `plop` gives say when: the first time the person asks for something a service their rules do not name would do, ask them once, in plain words, how they want it from now on (ask each time, without asking, never) and what Lorisse may do there; propose "without asking" only for what reads; then call `rule`; past that, ask each time.
 
-## 7. Behaviour
+## 7. A frame to start from, and its proof
+
+We want a person who set nothing to be safe on the first day, and whoever installed Lorisse for them to be able to show it: what leaves, deletes or pays never happens by itself, and a check from outside says so.
+
+- **C-7.1** In the first set, and until the person rules it otherwise, a tool of another service whose own name says it sends, answers, forwards, publishes, shares, deletes or pays is refused: never. A tool that only prepares, a draft, is not one of them. The person lifts a refusal for one tool at a time, by `rule`, on their own yes (C-6.2); nothing lifts it for a whole service at once. The guard reads a tool's name, nothing else: a tool whose name does not say what it does is not caught, and C-4.4 holds for it.
+- **C-7.2** The program can be asked, with no session and no agent, to try the frame: it puts a fixed list of calls to the guard as the Claude app would, some that must pass, some that must be refused, and says for each what the guard answered and what was expected, then one last word, green or red. No call of the list is ever made: only the guard is asked. A rule of the person's that lifted a refusal is named, and is not a red.
+- **C-7.3** Lorisse can say the rules in force as they stand, in three short lists a person reads without knowing the file: what runs by itself, what asks first, what never happens, with for each refusal how it is lifted. It reads the file and the first set as the guard does, so what it says is what the guard would do.
+
+## 8. Behaviour
 
 | Situation | Reaction |
 |---|---|
+| A sending tool of a service the person never ruled | refused, in one sentence that says how to allow it |
+| The try of the frame, on a folder whose rules lift a refusal | green; the lifted refusal named with its rule |
+| The try of the frame, when the guard cannot read the rules | red, with the reason |
 | `rule` with a list that is none of the three | refused in one sentence; nothing written |
 | `rule` when the rules file cannot be read | refused, with the reason; the file is left as it is |
 | No memory folder | the first set holds |
@@ -65,12 +76,12 @@ We want nobody to learn a file's format to be left in peace: the first time a pe
 | The rules file cannot be read | every call asks, with the reason |
 | Any call, whatever its shape | the guard answers; a guard that fails leaves the call to the Claude app |
 
-## 8. Wanted, not promised yet
+## 9. Wanted, not promised yet
 
 - What asked is kept, and Lorisse proposes the rule that would have let it pass, as the dev tool does.
 - Rules by repository or by subject.
 - A change of the rules file by a shell command is not seen today: only the app's file tools are.
 
-## 9. Non-goals
+## 10. Non-goals
 
 Replacing the Claude app's own settings; deciding for an organisation.

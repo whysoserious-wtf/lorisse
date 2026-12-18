@@ -52,7 +52,7 @@ fn c4_2_no_folder_has_the_first_set() {
     for tool in LORISSE_TOOLS {
         assert_eq!(decision(&ask(&lorisse(tool), None)).as_deref(), Some("allow"), "{tool}");
     }
-    assert_eq!(ask("mcp__claude_ai_Gmail__send_message", None), None);
+    assert_eq!(ask("mcp__claude_ai_Gmail__list_labels", None), None);
     let shipped = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/first_rules.yaml")).unwrap();
     assert_eq!(lorisse_guard::FIRST_RULES, shipped);
     let copied = Folder::with_rules("copied", lorisse_guard::FIRST_RULES);
@@ -92,8 +92,8 @@ fn c4_5_a_lorisse_tool_the_file_names_follows_the_file() {
 fn c4_5_another_service_s_tool_not_named_is_left_to_the_app() {
     let folder = Folder::with_rules("other", "pass:\n  lorisse: [where, search]\n  dropbox: [fetch]\n");
     let here = Some(folder.path());
-    assert_eq!(ask("mcp__claude_ai_Dropbox__delete", here), None);
-    assert_eq!(ask("mcp__claude_ai_Gmail__send_message", here), None);
+    assert_eq!(ask("mcp__claude_ai_Dropbox__copy", here), None);
+    assert_eq!(ask("mcp__claude_ai_Gmail__list_labels", here), None);
     assert_eq!(ask("Bash", here), None);
 }
 

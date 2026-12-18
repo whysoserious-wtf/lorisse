@@ -153,7 +153,7 @@ fn c5_4_nothing_written_no_connection() {
         .filter_map(|l| l.split('=').next().map(str::trim))
         .collect();
     assert_eq!(deps, ["serde_json", "serde_yaml_ng"]);
-    let sources = ["src/lib.rs", "src/call.rs", "src/rules.rs"];
+    let sources = ["src/lib.rs", "src/call.rs", "src/rules.rs", "src/frame.rs"];
     for source in sources {
         let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(source)).unwrap();
         for word in ["std::net", "std::process", "fs::write", "File::create", "OpenOptions", "remove_file", "create_dir"] {

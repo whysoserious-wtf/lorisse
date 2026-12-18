@@ -46,7 +46,7 @@ fn tools_c_4_2_the_reading_tools_are_declared_read_only_and_the_writing_tools_as
     let hint = |tool: &Json, key: &str| tool.get("annotations").and_then(|a| a.get(key)).cloned();
     for tool in tools {
         let name = tool.get("name").and_then(Json::as_str).unwrap();
-        let reads = ["where", "search", "read", "links"].contains(&name);
+        let reads = ["where", "search", "read", "links", "rules"].contains(&name);
         assert_eq!(hint(tool, "readOnlyHint"), Some(Json::Bool(reads)), "{name}");
         let reaches = ["plop", "sync"].contains(&name);
         assert_eq!(hint(tool, "openWorldHint"), Some(Json::Bool(reaches)), "{name}: only plop and sync reach the person's own remote");
@@ -56,7 +56,7 @@ fn tools_c_4_2_the_reading_tools_are_declared_read_only_and_the_writing_tools_as
             assert_eq!(hint(tool, "idempotentHint"), Some(Json::Bool(once)), "{name}");
         }
     }
-    assert_eq!(tools.len(), 19);
+    assert_eq!(tools.len(), 20);
 }
 
 // ---------------------------------------------------------------------------------------------

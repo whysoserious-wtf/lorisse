@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::Path;
 
+use crate::frame;
 use crate::rules::{self, plain, List, Loaded, Rules, Source, FIRST_RULES, RULES_FILE};
 
 // =============================================================================
@@ -80,6 +81,16 @@ where
     for tool in tools.iter().map(|t| one_line(t)).filter(|t| !t.is_empty()) {
         if !named.iter().any(|n| same_tool(n, &tool)) {
             named.push(tool);
+        }
+    }
+    // C-7.1: what sends, deletes or pays is allowed one tool at a time, never a whole service.
+    let whole = named.is_empty() || named.iter().any(|t| t.contains('*'));
+    if list == List::Pass && whole {
+        if let Some((tool, leaves)) = frame::leaving_tool_of(&service, folder) {
+            return Err(format!(
+                "A rule lets the tools of {service} pass one at a time, since {tool} of {service} {}: name each tool to allow, and nothing was written.",
+                leaves.verb()
+            ));
         }
     }
     if named.is_empty() {

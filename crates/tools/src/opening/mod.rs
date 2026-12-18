@@ -2,14 +2,23 @@
 //! plugin's, each repository's own intro, then the state of the memory and of its sync (synced
 //! first when sync is automatic), what is new since this machine last heard (`news.rs`), what
 //! the person's rules rule, the journal's last day and the rules of keeping; the instructions
-//! the program gives the Claude app when it connects; and `rule`, the person's answer written
-//! in their rules (`rules.rs`).
+//! the program gives the Claude app when it connects; `rule`, the person's answer written in
+//! their rules, and `rules`, the rules in force said as three lists (`rules.rs`).
 
 mod news;
 mod rules;
 
 pub(crate) use news::keep as keep_version;
 pub(crate) use rules::rule;
+
+/// `rules`: the person's rules said as three lists, in the memory folder found, else the first set.
+pub fn rules_said() -> Answer {
+    let found = match folder::find() {
+        folder::Folder::At(path, _) => Some(path),
+        _ => None,
+    };
+    rules::said(found.as_deref())
+}
 
 use std::fs;
 use std::path::Path;
@@ -130,6 +139,8 @@ pub fn plop() -> Answer {
     }
     lines.push(String::new());
     lines.push(rules::ruled(&root));
+    lines.push(String::new());
+    lines.push(rules::RULES_TOOL_LINE.to_string());
     lines.push(String::new());
     lines.push(match memory.last_day() {
         Some(day) => format!("The journal was last written on {day}."),
