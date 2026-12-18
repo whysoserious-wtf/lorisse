@@ -1,6 +1,6 @@
 # What is new, one entry a version, newest first: "<version>: <one or two sentences>", in plain words for someone who does not code.
 # An ability that changes what leaves the machine, or what Lorisse does without being asked, says "off until the person says yes" and the tool that turns it on.
-0.15.0: Lorisse can build you a small app of your own from what she remembers (your books, your bottles, your clients): say "make me an app for…". She writes first, in plain words, what the app will do, and builds it only once you say yes. Nothing is shared: the app stays yours.
+0.15.0: Lorisse can build you a small app of your own from what she remembers (your books, your bottles, your clients): say "make me an app for…", or type the command lorissedev to hear how it goes. She writes first, in plain words, what the app will do, and builds it only once you say yes. Nothing is shared: the app stays yours.
 0.14.2: Two machines that both added a note to the same memory or person no longer stop the sync: the notes of both are kept, each once, in the order of their dates.
 0.14.1: An app's agent that keeps the app's data in step can change one entry of it instead of writing it all again, so the app is updated faster and for less. Nothing changes for your own conversations.
 0.14.0: An app's agent can read its app's data, and another can write it, without either reaching anything else on the machine. Nothing changes for your own conversations.
