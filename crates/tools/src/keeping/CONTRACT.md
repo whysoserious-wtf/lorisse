@@ -12,8 +12,11 @@ The part of the plugin's program that keeps the memory true, a memory corrected 
 
 - Corrects a memory that was wrong, and puts aside one that no longer holds: change, retire.
 - Keeps the days: what happened and what was decided, a page a day: journal.
+- Says what waits for a tidy-up, and changes nothing: tidy.
 
 Does not:
+
+- Ask the person about a finding, or act on the answer → the skill, with `change`, `retire`, `note`, `move`.
 
 - Say in the rules of `plop` when a fact is changed or retired → `opening`.
 - File a new memory, take a change back → `writing`.
@@ -39,17 +42,32 @@ We want the days kept as well as the facts: what happened and what was decided, 
 - **C-5.2** `read`, given a day, gives that day's page. `search` finds in the journal as in the memories, each match said with its day.
 - **C-5.3** `plop` says, after the state, the last day the journal was written.
 
-## 6. Behaviour
+## 6. The tidy-up
+
+We want a memory that does not rot in silence: what waits for a tidy-up is found by the program, for nothing, and said; the person answers, and only then does anything change.
+
+- **C-6.1** `tidy` says what in the memory waits for a tidy-up and changes nothing: no file is written, no commit is made, no program is started.
+- **C-6.2** What it finds is found by rule, the same at every call for the same folder and the same day, and in this order: a piece, retired or not, whose title or text holds the shape of a bank number; a piece not retired that carries a date now passed, with no note since that date; a piece not retired of a kind that waits for something, not touched for thirty days; the captures never sorted; two pieces not retired with the same title, case, accents and spaces aside; a piece with more than eight notes; a title over eighty characters; a piece with no tag; a link to a piece that does not exist. A retired piece is in no finding but the first.
+- **C-6.3** A bank number found is never printed, whole or in part: the answer names the piece.
+- **C-6.4** The answer gives at most five findings, or as many as the call asks up to twenty, each in one line: the piece's number, its repository, its title, what was found and its fact (the date, the days, the count). It never gives a piece's text. It ends with one line per kind of finding, giving its count in all whatever the limit. The call can name pieces to leave out, and one kind to keep.
+- **C-6.5** `tidy` shows nothing `search` would not: a piece of a confidential part is neither found nor counted (`tools` C-5.1, C-5.3), and a held start finds only in the repositories it sees (`tools` C-7.1).
+
+## 7. Behaviour
 
 | Situation | Reaction |
 |---|---|
 | `retire` of a memory already retired | one sentence that says so; nothing written |
 | `read` of a day with no page | one sentence that says so |
+| `tidy` on a memory with nothing to tidy | one sentence that says so |
+| `tidy` asked for a kind of finding it does not know | one sentence that names the kinds it knows |
 
-## 7. Wanted, not promised yet
+## 8. Wanted, not promised yet
 
-- A tidy-up the person asks for now and then: what looks said twice, what contradicts, what was never linked, each as a proposal.
+- What a rule cannot find: two pieces that contradict, a piece in the wrong repository, two pieces to bring into one, each as a proposal.
+- A finding the person said to leave, not said again.
+- A text emptied on the person's word, where putting aside leaves it in the file.
+- A capture never sorted given by `read`.
 
-## 8. Non-goals
+## 9. Non-goals
 
-none
+- `tidy` never changes, retires or moves a piece: the person's answer does, through the tools there are.

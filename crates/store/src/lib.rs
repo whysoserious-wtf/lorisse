@@ -40,6 +40,7 @@ pub mod search;
 mod slice;
 pub mod store;
 pub mod tags;
+pub mod tidy;
 
 pub use actions::{Action, Fields};
 pub use attach::Attachment;

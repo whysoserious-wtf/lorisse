@@ -59,7 +59,7 @@ fn tools_list_names_the_twenty_tools_each_with_its_description() {
     let names: Vec<&str> = tools.iter().filter_map(|t| t.get("name").and_then(Json::as_str)).collect();
     assert_eq!(
         names,
-        ["where", "plop", "search", "read", "links", "remember", "note", "link", "attach", "undo", "start", "import", "change", "retire", "journal", "drawer", "move", "rule", "rules", "sync"]
+        ["where", "plop", "search", "read", "links", "remember", "note", "link", "attach", "undo", "start", "import", "change", "retire", "journal", "drawer", "move", "rule", "rules", "sync", "tidy"]
     );
     for tool in &tools {
         let said = tool.get("description").and_then(Json::as_str).unwrap();

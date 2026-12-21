@@ -1,5 +1,5 @@
-//! Lorisse's plugin program: an MCP server over stdio, one JSON-RPC message a line, with five
-//! reading tools (`where`, `search`, `read`, `links`, `rules`), thirteen writing tools (`remember`,
+//! Lorisse's plugin program: an MCP server over stdio, one JSON-RPC message a line, with six
+//! reading tools (`where`, `search`, `read`, `links`, `rules`, `tidy`), thirteen writing tools (`remember`,
 //! `note`, `link`, `attach`, `undo`, `start`, `import`, `change`, `retire`, `journal`, `drawer`,
 //! `move`, `rule`), each at most one commit by Lorisse through the store, and two that reach the
 //! person's own remotes: `sync`, and `plop`, which syncs first when sync is automatic.
@@ -161,6 +161,7 @@ fn answer(tool: &str, args: Option<&Json>) -> Json {
             "sync" => sync::call(args),
             "search" | "read" | "links" => reading::call(tool, arg),
             "rules" => opening::rules_said(),
+            "tidy" => keeping::tidy::call(args),
             "app_data" => shared::app::read(),
             "app_data_write" => shared::app::write(args),
             "app_data_row" => shared::app::row(args),
@@ -184,9 +185,10 @@ fn answer(tool: &str, args: Option<&Json>) -> Json {
 }
 
 /// Every tool, in the order `tools/list` gives them.
-const NAMES: [&str; 20] = [
+const NAMES: [&str; 21] = [
     "where", "plop", "search", "read", "links", "remember", "note", "link", "attach", "undo",
     "start", "import", "change", "retire", "journal", "drawer", "move", "rule", "rules", "sync",
+    "tidy",
 ];
 
 /// What a tool does to the folder, as its annotations declare it.
@@ -213,6 +215,8 @@ enum Of {
     List,
     /// A yes or no.
     Flag,
+    /// A whole number.
+    Number,
 }
 
 /// One argument of a tool: its key, what it holds, what it is, whether required.
@@ -228,6 +232,7 @@ fn card(name: &str, description: &str, args: &[Arg], does: Does) -> Json {
             ],
             Of::Text => vec![("type", Json::str("string"))],
             Of::Flag => vec![("type", Json::str("boolean"))],
+            Of::Number => vec![("type", Json::str("integer"))],
         };
         schema.push(("description", Json::str(said)));
         (*key, Json::obj(schema))
@@ -256,7 +261,7 @@ fn card(name: &str, description: &str, args: &[Arg], does: Does) -> Json {
 
 const PIECE: &str = "a number such as M-0002, or a person's or a tag's name";
 
-/// Every tool this start declares: the twenty, then the app's file's when the start names one.
+/// Every tool this start declares: the twenty-one, then the app's file's when the start names one.
 fn tool_list() -> Vec<Json> {
     let mut list = common_tools();
     if shared::app::declared("app_data") {
@@ -456,6 +461,16 @@ fn common_tools() -> Vec<Json> {
             "Brings this memory in step with the person's own remote: what another machine filed arrives, what was filed here leaves. Use it when the person asks to sync, push or pull their memory, or says they filed something on another machine; with auto on or off only on their word.",
             &[Arg("auto", Of::Text, "on or off: whether this memory syncs by itself from now on, as the person said", false)],
             Does::Reaches,
+        ),
+        card(
+            "tidy",
+            "Says what in the person's memory waits for a tidy-up, found by rule and changing nothing: a bank number in a text, a date that passed, a piece that waits untouched, captures never sorted, a title twice, a piece grown long, a title cut, no tag, a link to nothing; a few lines, each piece by number and title, then the count of each kind. Use it when the person asks to tidy or clean their memory, or says yes to the line plop gives; then ask them about one piece at a time.",
+            &[
+                Arg("limit", Of::Number, "how many findings to give, 1 to 20; 5 when left out", false),
+                Arg("skip", Of::List, "the numbers already asked about in this conversation, such as M-0002, to leave out", false),
+                Arg("kind", Of::Text, "one kind alone: bank, date, waiting, inbox, twice, grown, long, untagged or link", false),
+            ],
+            Does::Reads,
         ),
     ]
 }

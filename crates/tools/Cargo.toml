@@ -1,8 +1,8 @@
 [package]
 name = "lorisse"
-version = "0.16.1"
+version = "0.17.0"
 edition = "2021"
-description = "Lorisse's plugin program: an MCP server over stdio with six reading tools, where, plop, search, read, links, rules, thirteen writing tools, remember, note, link, attach, undo, start, import, change, retire, journal, drawer, move, rule, and sync"
+description = "Lorisse's plugin program: an MCP server over stdio with seven reading tools, where, plop, search, read, links, rules, tidy, thirteen writing tools, remember, note, link, attach, undo, start, import, change, retire, journal, drawer, move, rule, and sync"
 publish = false
 
 [[bin]]

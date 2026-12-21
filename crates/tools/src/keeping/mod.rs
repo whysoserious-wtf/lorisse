@@ -1,6 +1,9 @@
 //! Keeping the memory true, and the journal: `change` corrects a memory or a person, `retire`
 //! puts a memory aside with its reason, `journal` writes a day's page; and what `read`,
-//! `search` and `plop` say of a retired memory and of the journal's pages.
+//! `search` and `plop` say of a retired memory and of the journal's pages. `tidy` (`tidy.rs`)
+//! says what waits for a tidy-up and changes nothing.
+
+pub(crate) mod tidy;
 
 use std::fs;
 

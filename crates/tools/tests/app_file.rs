@@ -77,14 +77,14 @@ fn app_c_7_8_the_app_s_tools_are_declared_only_when_the_start_names_the_file_and
     let free = names(&cards(&[(SETTING, &folder)]));
     let held = names(&cards(&start(&folder, None, None)));
     for list in [&free, &held] {
-        assert_eq!(list.len(), 20, "{list:?}");
+        assert_eq!(list.len(), 21, "{list:?}");
         assert!(!list.iter().any(|t| t.starts_with("app_data")), "{list:?}");
     }
     let reads = cards(&start(&folder, Some(&file), None));
-    assert_eq!(names(&reads).len(), 21);
+    assert_eq!(names(&reads).len(), 22);
     assert!(names(&reads).contains(&"app_data".to_string()) && !names(&reads).contains(&"app_data_write".to_string()));
     let both = cards(&start(&folder, Some(&file), Some("1")));
-    assert_eq!(names(&both)[20..],["app_data", "app_data_write", "app_data_row"]);
+    assert_eq!(names(&both)[21..],["app_data", "app_data_write", "app_data_row"]);
     assert!(keys(card(&both, "app_data")).is_empty(), "app_data takes no argument");
     assert_eq!(keys(card(&both, "app_data_write")), ["content"], "no path is taken");
     assert_eq!(keys(card(&both, "app_data_row")), ["list", "id", "row", "set"], "no path is taken");

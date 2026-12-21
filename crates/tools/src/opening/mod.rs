@@ -1,9 +1,9 @@
-//! Opening: `plop`, the word that starts a conversation: the person's own intro, else the
-//! plugin's, each repository's own intro, then the state of the memory and of its sync (synced
-//! first when sync is automatic), what is new since this machine last heard (`news.rs`), what
-//! the person's rules rule, the journal's last day and the rules of keeping; the instructions
-//! the program gives the Claude app when it connects; `rule`, the person's answer written in
-//! their rules, and `rules`, the rules in force said as three lists (`rules.rs`).
+//! Opening: `plop`, the word that starts a conversation: the person's own intro, else the plugin's,
+//! each repository's own intro, then the state of the memory and of its sync (synced first when
+//! sync is automatic), what is new since this machine last heard (`news.rs`), what the person's
+//! rules rule, the journal's last day, what waits for a tidy-up when something does, and the rules
+//! of keeping; the instructions the program gives the Claude app when it connects; `rule`, the
+//! person's answer written in their rules, and `rules`, the rules said as three lists (`rules.rs`).
 
 mod news;
 mod rules;
@@ -146,6 +146,7 @@ pub fn plop() -> Answer {
         Some(day) => format!("The journal was last written on {day}."),
         None => "The journal has no page yet.".to_string(),
     });
+    lines.extend(memory.tidy_line());
     lines.push(String::new());
     lines.push(KEEPING.to_string());
     Answer::ok(lines.join("\n"))

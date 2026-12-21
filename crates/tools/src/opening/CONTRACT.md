@@ -41,6 +41,7 @@ We want one word, "Lorisse" or "plop", to start Lorisse as the person set it up,
 We want a memory that stays right as life changes: what was wrong is corrected, what no longer holds is put aside, and nothing is lost.
 
 - **C-5.1** The rules `plop` gives say when: a fact that changed is changed, not filed a second time; what no longer holds is retired, never left beside its contrary.
+- **C-5.2** After the journal's line, `plop` says in one line how many pieces wait for a tidy-up and since which day the oldest waits, counting only the four first kinds of `keeping` C-6.2 (a bank number, a date passed, a piece that waits untouched, a capture never sorted). With none, it says nothing of it.
 
 ## 6. The drawers
 
